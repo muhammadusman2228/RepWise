@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   Clock3,
@@ -26,6 +26,24 @@ const exerciseCategories = [
   { value: "others", label: "Other" },
 ];
 
+const getTodayInputDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+const toDateInputValue = (value) => {
+  if (!value) return getTodayInputDate();
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return getTodayInputDate();
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const getCategoryLabel = (category) =>
   exerciseCategories.find((item) => item.value === category)?.label || "Other";
 
@@ -37,8 +55,11 @@ const calculateExerciseVolume = (exercise) =>
 
 const WorkoutLogger = () => {
   const navigate = useNavigate();
+  const { id: editingWorkoutId } = useParams();
+  const isEditing = Boolean(editingWorkoutId);
 
   const [workoutName, setWorkoutName] = useState("Workout Session");
+  const [workoutDate, setWorkoutDate] = useState(getTodayInputDate);
   const [duration, setDuration] = useState("");
   const [loggedExercises, setLoggedExercises] = useState([]);
   const [exercisesLibrary, setExercisesLibrary] = useState([]);
@@ -52,27 +73,55 @@ const WorkoutLogger = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const fetchLibrary = async () => {
+    const fetchInitialData = async () => {
       setLibraryLoading(true);
+      setError("");
 
       try {
-        const response = await api.get("/exercises");
-        const exercises = response.data.exercises || [];
+        const requests = [api.get("/exercises")];
+        if (editingWorkoutId) {
+          requests.push(api.get(`/workouts/${editingWorkoutId}`));
+        }
+
+        const [exercisesRes, workoutRes] = await Promise.all(requests);
+        const exercises = exercisesRes.data.exercises || [];
 
         setExercisesLibrary(exercises);
         if (exercises.length > 0) {
           setSelectedExerciseId(exercises[0]._id);
         }
+
+        if (workoutRes?.data?.workout) {
+          const existing = workoutRes.data.workout;
+          const categoryLookup = new Map(exercises.map((item) => [String(item._id), item.category]));
+
+          setWorkoutName(existing.name || "Workout Session");
+          setWorkoutDate(toDateInputValue(existing.date || existing.createdAt));
+          setDuration(existing.duration ? String(existing.duration) : "");
+          setLoggedExercises(
+            (existing.exercises || []).map((item) => ({
+              exerciseId: String(item.exerciseId),
+              name: item.name,
+              category: categoryLookup.get(String(item.exerciseId)) || "others",
+              sets: (item.sets || []).map((set) => ({
+                weight: set.weight !== undefined ? String(set.weight) : "",
+                reps: set.reps !== undefined ? String(set.reps) : "",
+                rpe: set.rpe ? String(set.rpe) : "",
+                completed: set.completed ?? true,
+              })),
+            })),
+          );
+        }
       } catch (err) {
-        console.error("Failed to load exercise library", err);
-        setError("Could not load your exercise library.");
+        console.error("Failed to load logger data", err);
+        setError(err.response?.data?.message || "Could not load workout data.");
       } finally {
         setLibraryLoading(false);
       }
     };
 
-    fetchLibrary();
-  }, []);
+    fetchInitialData();
+  }, [editingWorkoutId]);
 
   const filteredExercises = useMemo(() => {
     const search = exerciseSearch.trim().toLowerCase();
@@ -93,6 +142,11 @@ const WorkoutLogger = () => {
 
     return selectedStillVisible ? selectedExerciseId : filteredExercises[0]._id;
   }, [filteredExercises, selectedExerciseId]);
+
+  const activeExerciseObj = useMemo(
+    () => exercisesLibrary.find((exercise) => exercise._id === activeExerciseId) || null,
+    [activeExerciseId, exercisesLibrary],
+  );
 
   const sessionStats = useMemo(() => {
     const totalSets = loggedExercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
@@ -134,19 +188,32 @@ const WorkoutLogger = () => {
       return;
     }
 
-    const matched = exercisesLibrary.find((exercise) => exercise._id === activeExerciseId);
-    if (!matched) return;
+    if (!activeExerciseObj) return;
 
     setLoggedExercises((current) => [
       ...current,
       {
-        exerciseId: matched._id,
-        name: matched.name,
-        category: matched.category || "others",
+        exerciseId: activeExerciseObj._id,
+        name: activeExerciseObj.name,
+        category: activeExerciseObj.category || "others",
         sets: [{ weight: "", reps: "", rpe: "", completed: true }],
       },
     ]);
     setError("");
+  };
+
+  const handleDeleteCustomExercise = async () => {
+    if (!activeExerciseObj || !activeExerciseObj.creatorId) return;
+
+    try {
+      await api.delete(`/exercises/${activeExerciseObj._id}`);
+      setExercisesLibrary((current) =>
+        current.filter((item) => item._id !== activeExerciseObj._id),
+      );
+      setError("");
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not remove this custom exercise.");
+    }
   };
 
   const handleRemoveExercise = (exerciseIndex) => {
@@ -215,7 +282,7 @@ const WorkoutLogger = () => {
         category: customExercise.category,
       });
 
-      const newExercise = response.data.Exercise || response.data.exercise || response.data;
+      const newExercise = response.data.exercise || response.data.Exercise || response.data;
 
       setExercisesLibrary((current) => [...current, newExercise]);
       setSelectedExerciseId(newExercise._id);
@@ -266,12 +333,19 @@ const WorkoutLogger = () => {
     setLoading(true);
     setError("");
 
+    const payload = {
+      name: workoutName.trim() || "Workout Session",
+      date: workoutDate ? new Date(`${workoutDate}T12:00:00`).toISOString() : new Date().toISOString(),
+      duration: Number(duration) || 0,
+      exercises: formattedExercises,
+    };
+
     try {
-      await api.post("/workouts", {
-        name: workoutName.trim() || "Workout Session",
-        duration: Number(duration) || 0,
-        exercises: formattedExercises,
-      });
+      if (isEditing) {
+        await api.put(`/workouts/${editingWorkoutId}`, payload);
+      } else {
+        await api.post("/workouts", payload);
+      }
       navigate("/");
     } catch (err) {
       if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
@@ -298,8 +372,12 @@ const WorkoutLogger = () => {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
-            <p className="mb-2 text-sm font-medium text-[#0f766e]">Workout logger</p>
-            <h1 className="text-3xl font-semibold text-[#14171f] sm:text-4xl">Build today&apos;s session</h1>
+            <p className="mb-2 text-sm font-medium text-[#0f766e]">
+              {isEditing ? "Edit workout" : "Workout logger"}
+            </p>
+            <h1 className="text-3xl font-semibold text-[#14171f] sm:text-4xl">
+              {isEditing ? "Update training session" : "Build today's session"}
+            </h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[#687385]">
               Add exercises, capture sets, and save a clean training record.
             </p>
@@ -312,7 +390,7 @@ const WorkoutLogger = () => {
           className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#14171f] px-5 text-sm font-semibold text-white transition hover:bg-[#2b303b] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
-          {loading ? "Saving..." : "Save workout"}
+          {loading ? "Saving..." : isEditing ? "Update workout" : "Save workout"}
         </button>
       </div>
 
@@ -330,7 +408,7 @@ const WorkoutLogger = () => {
               <h2 className="text-lg font-semibold text-[#14171f]">Session details</h2>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_170px_150px]">
               <div>
                 <label htmlFor="workoutName" className="mb-2 block text-sm font-medium text-[#445064]">
                   Workout name
@@ -342,6 +420,19 @@ const WorkoutLogger = () => {
                   onChange={(event) => setWorkoutName(event.target.value)}
                   className="h-11 w-full rounded-lg border border-[#dfe5ec] bg-[#f8fafc] px-3 text-sm text-[#14171f] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15"
                   placeholder="Upper body strength"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="workoutDate" className="mb-2 block text-sm font-medium text-[#445064]">
+                  Session date
+                </label>
+                <input
+                  id="workoutDate"
+                  type="date"
+                  value={workoutDate}
+                  onChange={(event) => setWorkoutDate(event.target.value)}
+                  className="h-11 w-full rounded-lg border border-[#dfe5ec] bg-[#f8fafc] px-3 text-sm text-[#14171f] outline-none transition focus:border-[#0f766e] focus:bg-white focus:ring-2 focus:ring-[#0f766e]/15"
                 />
               </div>
 
@@ -427,10 +518,22 @@ const WorkoutLogger = () => {
                   filteredExercises.map((exercise) => (
                     <option key={exercise._id} value={exercise._id}>
                       {exercise.name} - {getCategoryLabel(exercise.category)}
+                      {exercise.creatorId ? " (Custom)" : ""}
                     </option>
                   ))
                 )}
               </select>
+
+              {activeExerciseObj?.creatorId && (
+                <button
+                  type="button"
+                  onClick={handleDeleteCustomExercise}
+                  title="Delete custom exercise"
+                  className="inline-flex h-11 items-center justify-center rounded-lg border border-[#dfe5ec] bg-white px-3 text-[#687385] transition hover:border-[#fecdd3] hover:bg-[#fff1f2] hover:text-[#be123c]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -667,7 +770,7 @@ const WorkoutLogger = () => {
               className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#0f766e] px-5 text-sm font-semibold text-white transition hover:bg-[#115e59] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              {loading ? "Saving..." : "Save session"}
+              {loading ? "Saving..." : isEditing ? "Update session" : "Save session"}
             </button>
           </section>
 

@@ -11,6 +11,7 @@ const Login = () => {
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (event) => {
@@ -21,11 +22,16 @@ const Login = () => {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setUnverifiedEmail("");
 
     try {
       await login(formData.email, formData.password);
       navigate("/", { replace: true });
     } catch (err) {
+      if (err.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+        setUnverifiedEmail(err.response.data.email || formData.email);
+      }
+
       if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
         setError(err.response.data.error.join(". "));
       } else {
@@ -77,7 +83,16 @@ const Login = () => {
 
           {error && (
             <div className="mb-5 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]">
-              {error}
+              <p>{error}</p>
+              {unverifiedEmail && (
+                <Link
+                  to="/verify-otp"
+                  state={{ email: unverifiedEmail }}
+                  className="mt-2 inline-block font-semibold text-[#0f766e] underline"
+                >
+                  Enter verification OTP
+                </Link>
+              )}
             </div>
           )}
 
@@ -102,9 +117,17 @@ const Login = () => {
             </div>
 
             <div>
-              <label htmlFor="password" className="mb-2 block text-sm font-medium text-[#445064]">
-                Password
-              </label>
+              <div className="mb-2 flex items-center justify-between">
+                <label htmlFor="password" className="block text-sm font-medium text-[#445064]">
+                  Password
+                </label>
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-semibold text-[#0f766e] hover:text-[#115e59]"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687385]" />
                 <input

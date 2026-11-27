@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { Activity, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Activity, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import api from "../api/api.js";
 import fitnessBg from "../assets/fitness-bg-ultra.png";
 
 const Register = () => {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
     name: "",
     username: "",
@@ -13,7 +14,7 @@ const Register = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [isRegistered, setIsRegistered] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (event) => {
@@ -24,11 +25,25 @@ const Register = () => {
     event.preventDefault();
     setLoading(true);
     setError("");
+    setUnverifiedEmail("");
 
     try {
-      await api.post("/register", formData);
-      setIsRegistered(true);
+      const response = await api.post("/register", formData);
+      const { email, emailSent, message } = response.data;
+
+      navigate("/verify-otp", {
+        replace: true,
+        state: {
+          email: email || formData.email,
+          fromRegister: true,
+          warning: emailSent === false ? message : undefined,
+        },
+      });
     } catch (err) {
+      if (err.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+        setUnverifiedEmail(err.response.data.email || formData.email);
+      }
+
       if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
         setError(err.response.data.error.join(". "));
       } else {
@@ -38,29 +53,6 @@ const Register = () => {
       setLoading(false);
     }
   };
-
-  if (isRegistered) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-4 py-10 text-[#14171f] sm:px-6">
-        <section className="w-full max-w-md rounded-lg border border-[#dfe5ec] bg-white p-6 text-center shadow-sm sm:p-8">
-          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-lg bg-[#eefaf7] text-[#0f766e]">
-            <CheckCircle2 className="h-7 w-7" />
-          </div>
-          <h1 className="text-2xl font-semibold text-[#14171f]">Check your email</h1>
-          <p className="mt-3 text-sm leading-6 text-[#687385]">
-            We sent a verification link to <span className="font-semibold text-[#14171f]">{formData.email}</span>.
-            Open it to activate your account.
-          </p>
-          <Link
-            to="/login"
-            className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#14171f] px-4 text-sm font-semibold text-white transition hover:bg-[#2b303b]"
-          >
-            Go to login
-          </Link>
-        </section>
-      </main>
-    );
-  }
 
   return (
     <div
@@ -97,13 +89,22 @@ const Register = () => {
             </Link>
             <h2 className="text-3xl font-semibold text-[#14171f]">Create account</h2>
             <p className="mt-2 text-sm leading-6 text-[#687385]">
-              Set up your profile and begin logging sessions.
+              Set up your profile and verify with a 6-digit OTP sent to your email.
             </p>
           </div>
 
           {error && (
             <div className="mb-5 rounded-lg border border-[#fecdd3] bg-[#fff1f2] px-4 py-3 text-sm font-medium text-[#be123c]">
-              {error}
+              <p>{error}</p>
+              {unverifiedEmail && (
+                <Link
+                  to="/verify-otp"
+                  state={{ email: unverifiedEmail }}
+                  className="mt-2 inline-block font-semibold text-[#0f766e] underline"
+                >
+                  Verify {unverifiedEmail} with OTP
+                </Link>
+              )}
             </div>
           )}
 

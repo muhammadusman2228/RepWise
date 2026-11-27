@@ -7,8 +7,11 @@ import {
   Clock3,
   Dumbbell,
   Flame,
+  Pencil,
   Plus,
+  Search,
   Target,
+  Trash2,
   TrendingUp,
   Trophy,
 } from "lucide-react";
@@ -149,6 +152,10 @@ const Dashboard = () => {
   const [exerciseLibrary, setExerciseLibrary] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [showAllWorkouts, setShowAllWorkouts] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     const fetchDashboard = async () => {
@@ -178,6 +185,21 @@ const Dashboard = () => {
     fetchDashboard();
   }, []);
 
+  const handleDeleteWorkout = async (workoutId) => {
+    setDeletingId(workoutId);
+    setError("");
+
+    try {
+      await api.delete(`/workouts/${workoutId}`);
+      setWorkouts((current) => current.filter((item) => item._id !== workoutId));
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not delete this workout.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const exerciseCategoryMap = useMemo(() => {
     const map = new Map();
     exerciseLibrary.forEach((exercise) => {
@@ -192,6 +214,24 @@ const Dashboard = () => {
         (a, b) => toDate(getWorkoutDate(b)).getTime() - toDate(getWorkoutDate(a)).getTime(),
       ),
     [workouts],
+  );
+
+  const filteredWorkouts = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return sortedWorkouts;
+
+    return sortedWorkouts.filter((workout) => {
+      const nameMatch = (workout.name || "").toLowerCase().includes(query);
+      const exerciseMatch = workout.exercises?.some((exercise) =>
+        (exercise.name || "").toLowerCase().includes(query),
+      );
+      return nameMatch || exerciseMatch;
+    });
+  }, [searchTerm, sortedWorkouts]);
+
+  const visibleWorkouts = useMemo(
+    () => (showAllWorkouts ? filteredWorkouts : filteredWorkouts.slice(0, 6)),
+    [filteredWorkouts, showAllWorkouts],
   );
 
   const stats = useMemo(() => {
@@ -497,18 +537,33 @@ const Dashboard = () => {
           </section>
 
           <section>
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-[#14171f]">Recent workouts</h2>
                 <p className="text-sm text-[#687385]">A quick look at your latest logged sessions.</p>
               </div>
-              <Link
-                to="/workout/log"
-                className="hidden items-center gap-1 text-sm font-semibold text-[#0f766e] transition hover:text-[#115e59] sm:flex"
-              >
-                Add session
-                <ChevronRight className="h-4 w-4" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {sortedWorkouts.length > 0 && (
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#687385]" />
+                    <input
+                      type="search"
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="Filter sessions..."
+                      aria-label="Filter logged workouts"
+                      className="h-9 w-44 rounded-lg border border-[#dfe5ec] bg-white pl-8 pr-3 text-xs text-[#14171f] outline-none transition focus:border-[#0f766e]"
+                    />
+                  </div>
+                )}
+                <Link
+                  to="/workout/log"
+                  className="hidden items-center gap-1 text-sm font-semibold text-[#0f766e] transition hover:text-[#115e59] sm:flex"
+                >
+                  Add session
+                  <ChevronRight className="h-4 w-4" />
+                </Link>
+              </div>
             </div>
 
             {loading ? (
@@ -530,50 +585,111 @@ const Dashboard = () => {
                   Log first workout
                 </Link>
               </div>
-            ) : (
-              <div className="grid gap-3">
-                {sortedWorkouts.slice(0, 6).map((workout) => {
-                  const volume = getWorkoutVolume(workout);
-                  const sets = getSetCount(workout);
-
-                  return (
-                    <article key={workout._id} className="rounded-lg border border-[#dfe5ec] bg-white p-4">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div>
-                          <h3 className="text-base font-semibold text-[#14171f]">
-                            {workout.name || "Workout session"}
-                          </h3>
-                          <p className="mt-1 text-sm text-[#687385]">{formatDate(getWorkoutDate(workout))}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2 text-xs font-medium text-[#445064]">
-                          <span className="rounded-md bg-[#eefaf7] px-2 py-1 text-[#0f766e]">
-                            {compactNumber.format(volume)} kg
-                          </span>
-                          <span className="rounded-md bg-[#eff6ff] px-2 py-1 text-[#1d4ed8]">
-                            {sets} sets
-                          </span>
-                          <span className="rounded-md bg-[#fffbeb] px-2 py-1 text-[#b45309]">
-                            {workout.duration || 0} min
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                        {workout.exercises?.slice(0, 4).map((exercise, index) => (
-                          <div key={exercise._id || `${exercise.name}-${index}`} className="flex items-center justify-between border-t border-[#edf1f5] pt-2 text-sm">
-                            <span className="min-w-0 truncate pr-3 font-medium text-[#445064]">
-                              {exercise.name}
-                            </span>
-                            <span className="shrink-0 text-xs text-[#687385]">
-                              {exercise.sets?.length || 0} sets
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </article>
-                  );
-                })}
+            ) : filteredWorkouts.length === 0 ? (
+              <div className="rounded-lg border border-[#dfe5ec] bg-white p-8 text-center text-sm text-[#687385]">
+                No workouts matched &quot;{searchTerm}&quot;.
               </div>
+            ) : (
+              <>
+                <div className="grid gap-3">
+                  {visibleWorkouts.map((workout) => {
+                    const volume = getWorkoutVolume(workout);
+                    const sets = getSetCount(workout);
+                    const isConfirming = confirmDeleteId === workout._id;
+                    const isDeleting = deletingId === workout._id;
+
+                    return (
+                      <article key={workout._id} className="rounded-lg border border-[#dfe5ec] bg-white p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div>
+                            <h3 className="text-base font-semibold text-[#14171f]">
+                              {workout.name || "Workout session"}
+                            </h3>
+                            <p className="mt-1 text-sm text-[#687385]">{formatDate(getWorkoutDate(workout))}</p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#445064]">
+                            <span className="rounded-md bg-[#eefaf7] px-2 py-1 text-[#0f766e]">
+                              {compactNumber.format(volume)} kg
+                            </span>
+                            <span className="rounded-md bg-[#eff6ff] px-2 py-1 text-[#1d4ed8]">
+                              {sets} sets
+                            </span>
+                            <span className="rounded-md bg-[#fffbeb] px-2 py-1 text-[#b45309]">
+                              {workout.duration || 0} min
+                            </span>
+
+                            <Link
+                              to={`/workout/edit/${workout._id}`}
+                              title="Edit workout"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#dfe5ec] text-[#687385] transition hover:bg-[#f4f7fa] hover:text-[#14171f]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Link>
+
+                            {isConfirming ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => handleDeleteWorkout(workout._id)}
+                                  className="rounded-md bg-[#be123c] px-2 py-1 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {isDeleting ? "Deleting..." : "Confirm"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded-md border border-[#dfe5ec] px-2 py-1 text-xs font-medium text-[#687385] hover:bg-[#f4f7fa]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                title="Delete workout"
+                                onClick={() => setConfirmDeleteId(workout._id)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#dfe5ec] text-[#687385] transition hover:border-[#fecdd3] hover:bg-[#fff1f2] hover:text-[#be123c]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                          {workout.exercises?.slice(0, 4).map((exercise, index) => (
+                            <div
+                              key={exercise._id || `${exercise.name}-${index}`}
+                              className="flex items-center justify-between border-t border-[#edf1f5] pt-2 text-sm"
+                            >
+                              <span className="min-w-0 truncate pr-3 font-medium text-[#445064]">
+                                {exercise.name}
+                              </span>
+                              <span className="shrink-0 text-xs text-[#687385]">
+                                {exercise.sets?.length || 0} sets
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {filteredWorkouts.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllWorkouts((current) => !current)}
+                    className="mt-4 inline-flex h-9 items-center justify-center rounded-lg border border-[#dfe5ec] bg-white px-4 text-xs font-semibold text-[#445064] transition hover:bg-[#f4f7fa]"
+                  >
+                    {showAllWorkouts
+                      ? "Show recent 6 workouts"
+                      : `Show all ${filteredWorkouts.length} workouts`}
+                  </button>
+                )}
+              </>
             )}
           </section>
         </div>

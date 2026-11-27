@@ -5,6 +5,8 @@ import { AuthContext } from "./context/auth-context.js";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
+import VerifyOtp from "./pages/VerifyOtp.jsx";
+import ForgotPassword from "./pages/ForgotPassword.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import WorkoutLogger from "./pages/WorkoutLogger.jsx";
 import gymBgOne from "./assets/gym-bg-01.png";
@@ -39,7 +41,7 @@ function App() {
         .join("")
         .slice(0, 2)
         .toUpperCase()
-    : "FT";
+    : "RW";
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -157,22 +159,24 @@ function App() {
                 </span>
                 RepWise
               </Link>
-              <button
-                type="button"
-                onClick={toggleTheme}
-                title={isDark ? "Switch to light mode" : "Switch to dark mode"}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#dfe5ec] text-[#687385] transition hover:bg-[#f4f7fa] hover:text-[#14171f]"
-              >
-                <ThemeIcon className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={logout}
-                title="Sign out"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#dfe5ec] text-[#687385] transition hover:bg-[#fff1f2] hover:text-[#be123c]"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#dfe5ec] text-[#687385] transition hover:bg-[#f4f7fa] hover:text-[#14171f]"
+                >
+                  <ThemeIcon className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={logout}
+                  title="Sign out"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#dfe5ec] text-[#687385] transition hover:bg-[#fff1f2] hover:text-[#be123c]"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
             </header>
           )}
 
@@ -185,10 +189,19 @@ function App() {
               path="/register"
               element={isAuthenticated ? <Navigate to="/" replace /> : <Register />}
             />
+            <Route
+              path="/verify-otp"
+              element={isAuthenticated ? <Navigate to="/" replace /> : <VerifyOtp />}
+            />
+            <Route
+              path="/forgot-password"
+              element={isAuthenticated ? <Navigate to="/" replace /> : <ForgotPassword />}
+            />
 
             <Route element={<ProtectedRoute />}>
               <Route path="/" element={<Dashboard />} />
               <Route path="/workout/log" element={<WorkoutLogger />} />
+              <Route path="/workout/edit/:id" element={<WorkoutLogger />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />

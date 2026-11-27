@@ -1,95 +1,88 @@
-# RepWise - Premium Fitness Tracker Dashboard
+# RepWise - Workout Tracker & Training Analytics Platform
 
-RepWise is a premium MERN-stack fitness tracker designed to help athletes plan, log, and analyze their workout sessions. It features a modern, high-contrast light-themed dashboard, dynamic metrics calculations (Lifted Volume, Duration, Workout Counts, and average RPE), and responsive layouts for desktop and mobile devices.
-
----
-
-## 🚀 Key Features
-
-*   **Premium Redesigned UI**: A responsive three-column grid layout on desktop that collapses to a sticky bottom tab bar on mobile.
-*   **Dynamic Analytics**:
-    *   **Activity Load Bar Chart**: Renders daily workload using custom CSS graphic bars.
-    *   **Exercise Categories Breakdown**: Interactive progress circle calculating percentage splits dynamically from logged database values.
-    *   **Workout Volume Tracker**: Inline SVG chart rendering lifting trends over time.
-*   **Advanced Workout Logger**: Nested forms supporting dynamic exercise logging, sets management, and optional RPE scale mappings.
-*   **Secure Authentication**:
-    *   JWT route guards.
-    *   Joi validation middleware with detailed feedback array outputs.
-    *   Post-registration email token verification.
-    *   Password visibility toggle buttons.
-*   **Unified Production Setup**: Serves compiled SPA React bundles straight from the Express backend in production mode.
+RepWise is a full-stack MERN workout tracker designed to eliminate logging friction and help athletes apply progressive overload using structured training volume and RPE (Rate of Perceived Exertion) analytics.
 
 ---
 
-## 🛠️ Technology Stack
+## Key Features
 
-*   **Backend**: Node.js, Express, MongoDB (Mongoose), Nodemailer, Joi, JWT, Bcrypt.
-*   **Frontend**: React (Vite), Tailwind CSS, Axios, Lucide Icons, React Router.
-*   **DevOps**: Docker, multi-stage alpine builds.
+- **OTP Email Verification & Account Recovery**:
+  - 6-digit numeric OTP verification powered by Nodemailer SMTP (with optional HTTPS email API fallback), SHA-256 token hashing, automatic expiration TTL, resend cooldowns, and brute-force attempt limits.
+  - Complete forgot-password and OTP-verified password reset flow.
+- **Session & API Security**:
+  - Short-lived JWT access tokens paired with `httpOnly` refresh cookies and silent Axios token refresh interceptors.
+  - Joi schema validation, Helmet security headers, CORS protection, and centralized JSON error handling.
+- **Workout & Exercise Management**:
+  - Pre-seeded default exercise library spanning 9 muscle and training categories alongside user-scoped custom exercise creation and deletion.
+  - Full workout CRUD (`Create`, `Read`, `Update`, `Delete`) with session date tracking, set-by-set weight/reps/RPE entry, and live session volume summaries.
+- **Training Analytics Dashboard**:
+  - Weekly training load bar chart, multi-session volume trend SVG chart, exercise category breakdown chart, active day streak tracking, workout filtering, and light/dark mode support.
 
 ---
 
-## ⚙️ Local Development Setup
+## Technology Stack
+
+- **Frontend**: React 19, Vite, Tailwind CSS v4, Axios, React Router v7, Lucide Icons
+- **Backend**: Node.js, Express 5, MongoDB (Mongoose), Nodemailer, Joi, JSON Web Tokens, Bcrypt, Helmet, CORS
+- **Deployment**: Multi-stage Alpine Docker build serving the compiled React SPA directly from Express
+
+---
+
+## Local Development Setup
 
 ### 1. Prerequisites
-Ensure you have [Node.js](https://nodejs.org/) (v20+) and [MongoDB](https://www.mongodb.com/) installed.
+Ensure you have Node.js (v20+) and a MongoDB connection URI.
 
-### 2. Clone the Repository
-```bash
-git clone <your-repository-url>
-cd fitness-app
-```
+### 2. Backend Setup
+Create `backend/.env` using `.example.env` as a template:
 
-### 3. Backend Setup
-Create a `.env` file inside the `backend/` directory:
 ```env
+NODE_ENV=development
 PORT=3000
 MONGO_URI=your_mongodb_connection_uri
-JWT_SECRETS=your_secret_key
-
-# Email SMTP Verification Config
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your_email@gmail.com
-SMTP_PASS=your_app_password
-EMAIL_FROM=your_email@gmail.com
-EMAIL_FROM_NAME="RepWise Tracker"
-
-# CORS & Base URLs
+JWT_SECRETS=your_random_jwt_secret
 CLIENT_URL=http://localhost:5173
 BACKEND_URL=http://localhost:3000
+
+EMAIL_PROVIDER=nodemailer
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_SECURE=false
+EMAIL_USER=your_email@example.com
+EMAIL_PASS=your_app_password
+EMAIL_FROM=your_email@example.com
+EMAIL_FROM_NAME=RepWise
+OTP_EXPIRES_MINUTES=10
+OTP_RESEND_COOLDOWN_SECONDS=60
+OTP_MAX_ATTEMPTS=5
 ```
 
-Install backend dependencies and run the server:
+Install dependencies and run the backend:
+
 ```bash
 cd backend
 npm install
 npm run dev
 ```
 
-### 4. Frontend Setup
-Install frontend dependencies and start Vite dev server:
+### 3. Frontend Setup
+Install dependencies and start the Vite development server:
+
 ```bash
-cd ../frontend
+cd frontend
 npm install
 npm run dev
 ```
+
 Open `http://localhost:5173` in your browser.
 
 ---
 
-## 🐳 Docker & Render Deployment
+## Docker Deployment
 
-RepWise is configured to build and deploy as a single, unified container. Serving the frontend from the backend simplifies routing, avoids CORS errors, and reduces hosting costs.
+Build and run the unified container from the repository root:
 
-### How to Deploy on Render:
-1.  Create a new **Web Service** on Render.
-2.  Link your Git repository.
-3.  Select **Docker** as the Runtime environment.
-4.  Configure the following Environment Variables on Render:
-    *   `NODE_ENV`: `production`
-    *   `PORT`: `3000`
-    *   `MONGO_URI`: Your MongoDB database connection string.
-    *   `JWT_SECRETS`: Your JWT secret string.
-    *   `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS`: Your email verification SMTP details.
-5.  Deploy. Render will automatically build the multi-stage [Dockerfile](Dockerfile) and launch your application!
+```bash
+docker build -t repwise .
+docker run -p 3000:3000 --env-file backend/.env repwise
+```
