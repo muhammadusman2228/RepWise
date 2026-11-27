@@ -98,3 +98,11 @@ export async function verifyStoredOtp({ email, otp, purpose }) {
   await verificationModel.deleteOne({ _id: record._id });
   return record;
 }
+
+/**
+ * Removes an active OTP record (e.g., after a failed mail dispatch so cooldown does not lock the user).
+ */
+export async function clearOtp({ email, purpose }) {
+  const normalizedEmail = email.trim().toLowerCase();
+  await verificationModel.deleteOne({ email: normalizedEmail, purpose });
+}

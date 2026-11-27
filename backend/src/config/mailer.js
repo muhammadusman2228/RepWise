@@ -1,6 +1,8 @@
 import nodemailer from "nodemailer";
 import config from "./config.js";
 
+const RENDER_BLOCKED_PORTS = new Set([25, 465, 587]);
+
 const transporter = nodemailer.createTransport({
   host: config.EMAIL_HOST,
   port: config.EMAIL_PORT,
@@ -45,11 +47,14 @@ async function sendViaResend({ to, subject, html }) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Resend API failed: ${errorText}`);
+    throw new Error(`Resend API failed (${response.status}): ${errorText}`);
   }
 }
 
 async function sendViaBrevo({ to, subject, html }) {
+  const senderEmail =
+    config.EMAIL_FROM && config.EMAIL_FROM.includes("@") ? config.EMAIL_FROM : "noreply@repwise.app";
+
   const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
@@ -59,7 +64,7 @@ async function sendViaBrevo({ to, subject, html }) {
     body: JSON.stringify({
       sender: {
         name: config.EMAIL_FROM_NAME,
-        email: config.EMAIL_FROM || "noreply@repwise.app",
+        email: senderEmail,
       },
       to: [{ email: to }],
       subject,
@@ -69,12 +74,22 @@ async function sendViaBrevo({ to, subject, html }) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Brevo API failed: ${errorText}`);
+    throw new Error(`Brevo API failed (${response.status}): ${errorText}`);
   }
 }
 
+async function sendWithHttpsFallback(payload, smtpError) {
+  if (config.BREVO_API_KEY) {
+    return sendViaBrevo(payload);
+  }
+  if (config.RESEND_API_KEY) {
+    return sendViaResend(payload);
+  }
+  throw smtpError;
+}
+
 /**
- * Dispatches transactional email via Nodemailer SMTP first, with optional HTTPS API fallback.
+ * Dispatches transactional email via Nodemailer SMTP with seamless HTTPS fallback on failures or Render blocked ports.
  */
 async function sendEmail({ to, subject, html, text }) {
   if (config.EMAIL_PROVIDER === "resend" && config.RESEND_API_KEY) {
@@ -83,6 +98,16 @@ async function sendEmail({ to, subject, html, text }) {
 
   if (config.EMAIL_PROVIDER === "brevo" && config.BREVO_API_KEY) {
     return sendViaBrevo({ to, subject, html });
+  }
+
+  const smtpBlockedOnRender =
+    config.IS_RENDER &&
+    config.EMAIL_PROVIDER === "auto" &&
+    RENDER_BLOCKED_PORTS.has(config.EMAIL_PORT) &&
+    Boolean(config.BREVO_API_KEY || config.RESEND_API_KEY);
+
+  if (smtpBlockedOnRender) {
+    return sendWithHttpsFallback({ to, subject, html }, new Error("SMTP blocked on Render"));
   }
 
   if (config.EMAIL_USER && config.EMAIL_PASS) {
@@ -96,16 +121,8 @@ async function sendEmail({ to, subject, html, text }) {
       });
       return;
     } catch (smtpError) {
-      const isNetworkBlock = ["ETIMEDOUT", "ENETUNREACH", "ECONNREFUSED", "ESOCKET"].includes(
-        smtpError.code,
-      );
-      if (isNetworkBlock && config.BREVO_API_KEY) {
-        return sendViaBrevo({ to, subject, html });
-      }
-      if (isNetworkBlock && config.RESEND_API_KEY) {
-        return sendViaResend({ to, subject, html });
-      }
-      throw smtpError;
+      console.error("Nodemailer SMTP delivery failed:", smtpError.message);
+      return sendWithHttpsFallback({ to, subject, html }, smtpError);
     }
   }
 

@@ -166,7 +166,7 @@ const ForgotPassword = () => {
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-[#687385]">
                   {step === "request"
-                    ? "Enter your account email and we will send a 6-digit reset OTP via Nodemailer."
+                    ? "Enter your account email and we will send a 6-digit reset code to your inbox."
                     : `Enter the 6-digit code sent to ${email} and choose a strong new password.`}
                 </p>
               </div>

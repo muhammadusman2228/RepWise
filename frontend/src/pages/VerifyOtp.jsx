@@ -127,7 +127,7 @@ const VerifyOtp = () => {
             </Link>
             <h2 className="text-3xl font-semibold text-[#14171f]">Verify your email</h2>
             <p className="mt-2 text-sm leading-6 text-[#687385]">
-              Enter the 6-digit OTP mailed via Nodemailer to activate your account.
+              Enter the 6-digit verification code sent to your email to activate your account.
             </p>
           </div>
 

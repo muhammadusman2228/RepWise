@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import userModel from "../models/user.model.js";
 import config from "../config/config.js";
 import { sendPasswordResetOtpEmail, sendVerificationOtpEmail } from "../config/mailer.js";
-import { issueOtp, verifyStoredOtp } from "../services/otp.service.js";
+import { clearOtp, issueOtp, verifyStoredOtp } from "../services/otp.service.js";
 import AppError from "../utils/AppError.js";
 
 function issueAuthTokens(userId) {
@@ -156,10 +156,19 @@ export async function resendOtp(req, res) {
     enforceCooldown: true,
   });
 
-  if (purpose === "password_reset") {
-    await sendPasswordResetOtpEmail(user.email, user.name, otp);
-  } else {
-    await sendVerificationOtpEmail(user.email, user.name, otp);
+  try {
+    if (purpose === "password_reset") {
+      await sendPasswordResetOtpEmail(user.email, user.name, otp);
+    } else {
+      await sendVerificationOtpEmail(user.email, user.name, otp);
+    }
+  } catch (emailErr) {
+    await clearOtp({ email: user.email, purpose });
+    console.error("Resend OTP email delivery failed:", emailErr.message);
+    throw new AppError(
+      "Unable to send the verification email right now. Please try again shortly.",
+      503,
+    );
   }
 
   res.status(200).json({
@@ -183,7 +192,16 @@ export async function forgotPassword(req, res) {
       enforceCooldown: true,
     });
 
-    await sendPasswordResetOtpEmail(user.email, user.name, otp);
+    try {
+      await sendPasswordResetOtpEmail(user.email, user.name, otp);
+    } catch (emailErr) {
+      await clearOtp({ email: user.email, purpose: "password_reset" });
+      console.error("Password reset OTP email delivery failed:", emailErr.message);
+      throw new AppError(
+        "Unable to send the reset code right now. Please verify email delivery settings and try again.",
+        503,
+      );
+    }
   }
 
   res.status(200).json({

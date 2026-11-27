@@ -16,7 +16,7 @@ services:
       - key: CLIENT_URL
         sync: false
       - key: EMAIL_PROVIDER
-        value: nodemailer
+        value: auto
       - key: EMAIL_HOST
         value: smtp.gmail.com
       - key: EMAIL_PORT
