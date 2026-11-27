@@ -1,16 +1,23 @@
-import {Router} from 'express'
-import { protect } from '../middleware/auth.middleware.js';
-import validate from '../middleware/validation.middleware.js';
-import { workoutSchema } from '../validator/workout.validator.js';
-import { deleteWorkout, getWorkouts, workout } from '../controller/workout.controller.js';
+import { Router } from "express";
+import {
+  deleteWorkout,
+  getWorkoutById,
+  getWorkouts,
+  getWorkoutStats,
+  updateWorkout,
+  workout,
+} from "../controller/workout.controller.js";
+import { protect } from "../middleware/auth.middleware.js";
+import validate from "../middleware/validation.middleware.js";
+import { workoutSchema } from "../validator/workout.validator.js";
 
+const route = Router();
 
-const route = Router()
+route.get("/stats", protect, getWorkoutStats);
+route.post("/", protect, validate(workoutSchema), workout);
+route.get("/", protect, getWorkouts);
+route.get("/:id", protect, getWorkoutById);
+route.put("/:id", protect, validate(workoutSchema), updateWorkout);
+route.delete("/:id", protect, deleteWorkout);
 
-
-
-route.post('/',protect,validate(workoutSchema),workout)
-route.get('/',protect,getWorkouts)
-route.delete('/:id',protect,deleteWorkout)
-
-export default route
+export default route;

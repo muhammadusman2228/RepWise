@@ -10,12 +10,15 @@ import config from "./config/config.js";
 import route from "./routes/register.route.js";
 import exercise from "./routes/exercise.route.js";
 import workout from "./routes/workout.route.js";
+import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
 
 const app = express();
 
+const allowedOrigins = config.CLIENT_URL.split(",").map((origin) => origin.trim());
+
 app.use(
   cors({
-    origin: config.CLIENT_URL,
+    origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
@@ -35,12 +38,14 @@ app.use(cookieParser());
 app.use("/api", route);
 app.use("/api/exercises", exercise);
 app.use("/api/workouts", workout);
-app.get("/api/health", (req, res) => {
+app.get("/api/health", (_req, res) => {
   res.status(200).json({
     success: true,
     message: "RepWise API is healthy",
   });
 });
+
+app.use("/api", notFoundHandler);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,11 +60,13 @@ if (fs.existsSync(frontendIndexPath)) {
     res.sendFile(frontendIndexPath);
   });
 } else {
-  app.get("/", (req, res) => {
+  app.get("/", (_req, res) => {
     res.status(200).json({
       message: "RepWise API is running",
     });
   });
 }
+
+app.use(errorHandler);
 
 export default app;

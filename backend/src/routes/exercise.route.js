@@ -1,17 +1,17 @@
-
-
-
-import {Router} from "express"
+import { Router } from "express";
+import {
+  createExercise,
+  deleteExercise,
+  getExercises,
+} from "../controller/exercise.controller.js";
 import { protect } from "../middleware/auth.middleware.js";
-import { createExercise, getExercises } from "../controller/exercise.controller.js";
 import validate from "../middleware/validation.middleware.js";
-import { exerciseSchema } from "../validator/auth.validator.js";
+import { exerciseSchema } from "../validator/exercise.validator.js";
 
+const route = Router();
 
-const route = Router()
+route.get("/", protect, getExercises);
+route.post("/", protect, validate(exerciseSchema), createExercise);
+route.delete("/:id", protect, deleteExercise);
 
-
-route.get('/',protect,getExercises)
-route.post('/',protect,validate(exerciseSchema),createExercise)
-
-export default route
+export default route;
