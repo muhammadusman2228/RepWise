@@ -29,6 +29,103 @@ function escapeHtml(value = "") {
     .replace(/'/g, "&#39;");
 }
 
+async function sendViaGmailWebhook({ to, subject, html, text }) {
+  if (!config.GMAIL_WEBHOOK_URL) {
+    throw createMailError("GMAIL_WEBHOOK_URL is not configured", "GMAIL_WEBHOOK_MISSING");
+  }
+
+  const response = await fetch(config.GMAIL_WEBHOOK_URL, {
+    method: "POST",
+    redirect: "follow",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      token: config.GMAIL_WEBHOOK_SECRET,
+      to,
+      subject,
+      text,
+      html,
+      senderName: config.EMAIL_FROM_NAME,
+    }),
+  });
+
+  const rawBody = await response.text();
+  if (!response.ok) {
+    throw createMailError(
+      `Gmail webhook failed (${response.status}): ${rawBody.slice(0, 200)}`,
+      `GMAIL_WEBHOOK_HTTP_${response.status}`,
+    );
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch {
+    throw createMailError(
+      "Gmail webhook returned HTML instead of JSON. Ensure deployment access is set to Anyone.",
+      "GMAIL_WEBHOOK_NOT_PUBLIC",
+    );
+  }
+
+  if (parsed.status !== "success") {
+    throw createMailError(
+      `Gmail webhook error: ${parsed.message || "Unknown failure"}`,
+      "GMAIL_WEBHOOK_REJECTED",
+    );
+  }
+}
+
+async function sendViaMailjet({ to, subject, html, text }) {
+  if (!config.MAILJET_API_KEY || !config.MAILJET_SECRET_KEY) {
+    throw createMailError(
+      "MAILJET_API_KEY and MAILJET_SECRET_KEY must both be configured",
+      "MAILJET_KEY_MISSING",
+    );
+  }
+
+  if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
+    throw createMailError(
+      "EMAIL_FROM must be configured with your verified Mailjet sender email",
+      "MAIL_SENDER_MISSING",
+    );
+  }
+
+  const credentials = Buffer.from(
+    `${config.MAILJET_API_KEY}:${config.MAILJET_SECRET_KEY}`,
+  ).toString("base64");
+
+  const response = await fetch("https://api.mailjet.com/v3.1/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${credentials}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      Messages: [
+        {
+          From: {
+            Email: config.EMAIL_FROM,
+            Name: config.EMAIL_FROM_NAME,
+          },
+          To: [{ Email: to }],
+          Subject: subject,
+          TextPart: text,
+          HTMLPart: html,
+        },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw createMailError(
+      `Mailjet API failed (${response.status}): ${errorText}`,
+      `MAILJET_HTTP_${response.status}`,
+    );
+  }
+}
+
 async function sendViaResend({ to, subject, html }) {
   const fromEmail =
     config.EMAIL_FROM && config.EMAIL_FROM.includes("@") && !config.EMAIL_FROM.endsWith("@gmail.com")
@@ -170,13 +267,21 @@ async function sendViaNodemailer({ to, subject, html, text }) {
  */
 function getMailerStartupSummary() {
   const brevoPrefix = config.BREVO_API_KEY ? config.BREVO_API_KEY.split("-")[0] : "none";
-  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, brevoKeyType=${brevoPrefix}, resendSet=${Boolean(config.RESEND_API_KEY)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
+  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, gmailWebhookSet=${Boolean(config.GMAIL_WEBHOOK_URL)}, mailjetSet=${Boolean(config.MAILJET_API_KEY && config.MAILJET_SECRET_KEY)}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, brevoKeyType=${brevoPrefix}, resendSet=${Boolean(config.RESEND_API_KEY)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
 }
 
 /**
- * Sends transactional OTP emails using Nodemailer locally and Brevo/Resend HTTPS API on Render.
+ * Sends transactional OTP emails using Nodemailer locally and HTTPS email providers on Render.
  */
 async function sendEmail({ to, subject, html, text }) {
+  if (config.EMAIL_PROVIDER === "gmail_webhook") {
+    return sendViaGmailWebhook({ to, subject, html, text });
+  }
+
+  if (config.EMAIL_PROVIDER === "mailjet") {
+    return sendViaMailjet({ to, subject, html, text });
+  }
+
   if (config.EMAIL_PROVIDER === "brevo") {
     return sendViaBrevo({ to, subject, html, text });
   }
@@ -189,6 +294,12 @@ async function sendEmail({ to, subject, html, text }) {
   }
 
   if (config.IS_RENDER) {
+    if (config.GMAIL_WEBHOOK_URL) {
+      return sendViaGmailWebhook({ to, subject, html, text });
+    }
+    if (config.MAILJET_API_KEY && config.MAILJET_SECRET_KEY) {
+      return sendViaMailjet({ to, subject, html, text });
+    }
     if (config.BREVO_API_KEY || config.BREVO_SMTP_PASS) {
       return sendViaBrevo({ to, subject, html, text });
     }
@@ -199,7 +310,7 @@ async function sendEmail({ to, subject, html, text }) {
       return sendViaNodemailer({ to, subject, html, text });
     }
     throw createMailError(
-      "Running on Render without BREVO_API_KEY or RESEND_API_KEY configured",
+      "Running on Render without a configured HTTPS email provider (GMAIL_WEBHOOK_URL, MAILJET, BREVO, or RESEND)",
       "RENDER_MAIL_KEY_MISSING",
     );
   }

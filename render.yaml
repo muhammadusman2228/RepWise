@@ -35,5 +35,11 @@ services:
         value: 10
       - key: OTP_RESEND_COOLDOWN_SECONDS
         value: 60
-      - key: BREVO_API_KEY
+      - key: GMAIL_WEBHOOK_URL
+        sync: false
+      - key: GMAIL_WEBHOOK_SECRET
+        sync: false
+      - key: MAILJET_API_KEY
+        sync: false
+      - key: MAILJET_SECRET_KEY
         sync: false
