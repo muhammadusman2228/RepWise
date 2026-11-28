@@ -124,6 +124,13 @@ async function sendViaMailjet({ to, subject, html, text }) {
       `MAILJET_HTTP_${response.status}`,
     );
   }
+
+  const payload = await response.json().catch(() => null);
+  const firstStatus = payload?.Messages?.[0]?.Status;
+  if (firstStatus === "error") {
+    const errMsg = payload.Messages[0]?.Errors?.[0]?.ErrorMessage || "Mailjet rejected message";
+    throw createMailError(`Mailjet message error: ${errMsg}`, "MAILJET_MESSAGE_ERROR");
+  }
 }
 
 async function sendViaResend({ to, subject, html }) {
