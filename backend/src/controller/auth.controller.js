@@ -66,17 +66,20 @@ export async function registerUser(req, res) {
   });
 
   let emailSent = true;
+  let mailCode;
   try {
     await sendVerificationOtpEmail(user.email, user.name, otp);
   } catch (emailErr) {
     emailSent = false;
+    mailCode = emailErr.mailCode || "MAIL_DELIVERY_FAILED";
     await clearOtp({ email: user.email, purpose: "email_verification" });
-    console.error("Verification OTP email delivery failed:", emailErr.message);
+    console.error("Verification OTP email delivery failed:", mailCode, emailErr.message);
   }
 
   res.status(201).json({
     success: true,
     emailSent,
+    ...(mailCode ? { mailCode } : {}),
     message: emailSent
       ? "Account created. Please enter the 6-digit OTP sent to your email."
       : "Account created, but we could not deliver the OTP email right now. Please try Resend OTP.",
@@ -165,10 +168,11 @@ export async function resendOtp(req, res) {
     }
   } catch (emailErr) {
     await clearOtp({ email: user.email, purpose });
-    console.error("Resend OTP email delivery failed:", emailErr.message);
+    console.error("Resend OTP email delivery failed:", emailErr.mailCode || "UNKNOWN", emailErr.message);
     throw new AppError(
       "Unable to send the verification email right now. Please try again shortly.",
       503,
+      { mailCode: emailErr.mailCode || "MAIL_DELIVERY_FAILED" },
     );
   }
 
@@ -197,10 +201,11 @@ export async function forgotPassword(req, res) {
       await sendPasswordResetOtpEmail(user.email, user.name, otp);
     } catch (emailErr) {
       await clearOtp({ email: user.email, purpose: "password_reset" });
-      console.error("Password reset OTP email delivery failed:", emailErr.message);
+      console.error("Password reset OTP email delivery failed:", emailErr.mailCode || "UNKNOWN", emailErr.message);
       throw new AppError(
         "Unable to send the reset code right now. Please verify email delivery settings and try again.",
         503,
+        { mailCode: emailErr.mailCode || "MAIL_DELIVERY_FAILED" },
       );
     }
   }

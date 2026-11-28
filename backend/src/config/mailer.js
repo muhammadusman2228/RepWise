@@ -14,6 +14,12 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 15000,
 });
 
+function createMailError(message, mailCode) {
+  const err = new Error(message);
+  err.mailCode = mailCode;
+  return err;
+}
+
 function escapeHtml(value = "") {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -45,7 +51,10 @@ async function sendViaResend({ to, subject, html }) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Resend API failed (${response.status}): ${errorText}`);
+    throw createMailError(
+      `Resend API failed (${response.status}): ${errorText}`,
+      `RESEND_HTTP_${response.status}`,
+    );
   }
 }
 
@@ -53,8 +62,9 @@ async function sendViaBrevoSmtpRelay({ to, subject, html, text }, smtpPass) {
   const smtpUser = config.BREVO_SMTP_USER || config.EMAIL_USER || config.EMAIL_FROM;
   const senderEmail = config.EMAIL_FROM || config.EMAIL_USER;
   if (!smtpUser || !senderEmail || !senderEmail.includes("@")) {
-    throw new Error(
+    throw createMailError(
       "Brevo SMTP relay requires EMAIL_FROM and BREVO_SMTP_USER (or EMAIL_USER) configured",
+      "MAIL_SENDER_MISSING",
     );
   }
 
@@ -71,13 +81,18 @@ async function sendViaBrevoSmtpRelay({ to, subject, html, text }, smtpPass) {
     socketTimeout: 15000,
   });
 
-  await brevoTransporter.sendMail({
-    from: `"${config.EMAIL_FROM_NAME}" <${senderEmail}>`,
-    to,
-    subject,
-    text,
-    html,
-  });
+  try {
+    await brevoTransporter.sendMail({
+      from: `"${config.EMAIL_FROM_NAME}" <${senderEmail}>`,
+      to,
+      subject,
+      text,
+      html,
+    });
+  } catch (smtpErr) {
+    const code = smtpErr.code === "EAUTH" ? "BREVO_SMTP_AUTH_FAILED" : "BREVO_SMTP_FAILED";
+    throw createMailError(smtpErr.message, code);
+  }
 }
 
 async function sendViaBrevo({ to, subject, html, text }) {
@@ -86,21 +101,18 @@ async function sendViaBrevo({ to, subject, html, text }) {
     if (config.BREVO_SMTP_PASS) {
       return sendViaBrevoSmtpRelay({ to, subject, html, text }, config.BREVO_SMTP_PASS);
     }
-    throw new Error("BREVO_API_KEY is not configured");
+    throw createMailError("BREVO_API_KEY is not configured", "BREVO_KEY_MISSING");
   }
 
   if (key.startsWith("xsmtpsib-")) {
-    try {
-      return await sendViaBrevoSmtpRelay({ to, subject, html, text }, key);
-    } catch (relayErr) {
-      throw new Error(
-        `BREVO_API_KEY starts with 'xsmtpsib-' (an SMTP key). On Render HTTP API, generate an 'xkeysib-' key from Brevo > SMTP & API > API Keys, or set BREVO_SMTP_USER to your @smtp-brevo.com login. (${relayErr.message})`,
-      );
-    }
+    return sendViaBrevoSmtpRelay({ to, subject, html, text }, key);
   }
 
   if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
-    throw new Error("EMAIL_FROM must be configured with your verified Brevo sender email");
+    throw createMailError(
+      "EMAIL_FROM must be configured with your verified Brevo sender email",
+      "MAIL_SENDER_MISSING",
+    );
   }
 
   const response = await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -122,22 +134,35 @@ async function sendViaBrevo({ to, subject, html, text }) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Brevo API failed (${response.status}): ${errorText}`);
+    throw createMailError(
+      `Brevo API failed (${response.status}): ${errorText}`,
+      `BREVO_HTTP_${response.status}`,
+    );
   }
 }
 
 async function sendViaNodemailer({ to, subject, html, text }) {
   if (!config.EMAIL_USER || !config.EMAIL_PASS) {
-    throw new Error("EMAIL_USER and EMAIL_PASS must be set for Nodemailer");
+    throw createMailError("EMAIL_USER and EMAIL_PASS must be set for Nodemailer", "SMTP_CREDS_MISSING");
   }
 
-  await transporter.sendMail({
-    from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
-    to,
-    subject,
-    text,
-    html,
-  });
+  try {
+    await transporter.sendMail({
+      from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
+      to,
+      subject,
+      text,
+      html,
+    });
+  } catch (smtpErr) {
+    let mailCode = "SMTP_DELIVERY_FAILED";
+    if (smtpErr.code === "EAUTH") {
+      mailCode = "SMTP_AUTH_FAILED";
+    } else if (["ETIMEDOUT", "ENETUNREACH", "ECONNREFUSED", "ESOCKET"].includes(smtpErr.code)) {
+      mailCode = "SMTP_NETWORK_BLOCKED";
+    }
+    throw createMailError(smtpErr.message, mailCode);
+  }
 }
 
 /**
@@ -158,20 +183,24 @@ async function sendEmail({ to, subject, html, text }) {
 
   if (config.EMAIL_PROVIDER === "resend") {
     if (!config.RESEND_API_KEY) {
-      throw new Error("RESEND_API_KEY is required when EMAIL_PROVIDER=resend");
+      throw createMailError("RESEND_API_KEY is required when EMAIL_PROVIDER=resend", "RESEND_KEY_MISSING");
     }
     return sendViaResend({ to, subject, html });
   }
 
-  if (config.IS_RENDER && config.EMAIL_PROVIDER !== "nodemailer") {
+  if (config.IS_RENDER) {
     if (config.BREVO_API_KEY || config.BREVO_SMTP_PASS) {
       return sendViaBrevo({ to, subject, html, text });
     }
     if (config.RESEND_API_KEY) {
       return sendViaResend({ to, subject, html });
     }
-    throw new Error(
+    if (config.EMAIL_PROVIDER === "nodemailer") {
+      return sendViaNodemailer({ to, subject, html, text });
+    }
+    throw createMailError(
       "Running on Render without BREVO_API_KEY or RESEND_API_KEY configured",
+      "RENDER_MAIL_KEY_MISSING",
     );
   }
 
