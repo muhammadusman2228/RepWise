@@ -36,7 +36,6 @@ export async function createExercise(req, res) {
   res.status(201).json({
     success: true,
     exercise: created,
-    Exercise: created,
   });
 }
 

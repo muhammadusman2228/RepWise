@@ -14,12 +14,6 @@ const transporter = nodemailer.createTransport({
   socketTimeout: 15000,
 });
 
-function createMailError(message, mailCode) {
-  const err = new Error(message);
-  err.mailCode = mailCode;
-  return err;
-}
-
 function escapeHtml(value = "") {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -29,17 +23,29 @@ function escapeHtml(value = "") {
     .replace(/'/g, "&#39;");
 }
 
+async function sendViaNodemailer({ to, subject, html, text }) {
+  if (!config.EMAIL_USER || !config.EMAIL_PASS) {
+    throw new Error("EMAIL_USER and EMAIL_PASS must be set to send email via Nodemailer");
+  }
+
+  await transporter.sendMail({
+    from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+}
+
 async function sendViaGmailWebhook({ to, subject, html, text }) {
   if (!config.GMAIL_WEBHOOK_URL) {
-    throw createMailError("GMAIL_WEBHOOK_URL is not configured", "GMAIL_WEBHOOK_MISSING");
+    throw new Error("GMAIL_WEBHOOK_URL is not configured");
   }
 
   const response = await fetch(config.GMAIL_WEBHOOK_URL, {
     method: "POST",
     redirect: "follow",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       token: config.GMAIL_WEBHOOK_SECRET,
       to,
@@ -52,81 +58,27 @@ async function sendViaGmailWebhook({ to, subject, html, text }) {
 
   const rawBody = await response.text();
   if (!response.ok) {
-    throw createMailError(
-      `Gmail webhook failed (${response.status}): ${rawBody.slice(0, 200)}`,
-      `GMAIL_WEBHOOK_HTTP_${response.status}`,
-    );
+    throw new Error(`Email webhook failed with status ${response.status}`);
   }
 
   let parsed;
   try {
     parsed = JSON.parse(rawBody);
   } catch {
-    throw createMailError(
-      "Gmail webhook returned HTML instead of JSON. Ensure deployment access is set to Anyone.",
-      "GMAIL_WEBHOOK_NOT_PUBLIC",
-    );
+    throw new Error("Email webhook returned non-JSON response; ensure Web App access is set to Anyone");
   }
 
   if (parsed.status !== "success") {
-    throw createMailError(
-      `Gmail webhook error: ${parsed.message || "Unknown failure"}`,
-      "GMAIL_WEBHOOK_REJECTED",
-    );
+    throw new Error(parsed.message || "Email webhook rejected the send request");
   }
 }
 
-async function sendViaNodemailer({ to, subject, html, text }) {
-  if (!config.EMAIL_USER || !config.EMAIL_PASS) {
-    throw createMailError("EMAIL_USER and EMAIL_PASS must be set for Nodemailer", "SMTP_CREDS_MISSING");
+async function sendEmail(mail) {
+  if (config.EMAIL_PROVIDER === "gmail_webhook" || (config.IS_RENDER && config.GMAIL_WEBHOOK_URL)) {
+    return sendViaGmailWebhook(mail);
   }
 
-  try {
-    await transporter.sendMail({
-      from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
-      to,
-      subject,
-      text,
-      html,
-    });
-  } catch (smtpErr) {
-    let mailCode = "SMTP_DELIVERY_FAILED";
-    if (smtpErr.code === "EAUTH") {
-      mailCode = "SMTP_AUTH_FAILED";
-    } else if (["ETIMEDOUT", "ENETUNREACH", "ECONNREFUSED", "ESOCKET"].includes(smtpErr.code)) {
-      mailCode = "SMTP_NETWORK_BLOCKED";
-    }
-    throw createMailError(smtpErr.message, mailCode);
-  }
-}
-
-/**
- * Logs non-secret email transport configuration flags at server startup.
- */
-function getMailerStartupSummary() {
-  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, gmailWebhookSet=${Boolean(config.GMAIL_WEBHOOK_URL)}, gmailSecretSet=${Boolean(config.GMAIL_WEBHOOK_SECRET)}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
-}
-
-/**
- * Sends transactional OTP emails using Nodemailer locally and the HTTPS Gmail webhook on Render.
- */
-async function sendEmail({ to, subject, html, text }) {
-  if (config.EMAIL_PROVIDER === "gmail_webhook") {
-    return sendViaGmailWebhook({ to, subject, html, text });
-  }
-
-  if (config.EMAIL_PROVIDER === "nodemailer") {
-    if (config.IS_RENDER && config.GMAIL_WEBHOOK_URL) {
-      return sendViaGmailWebhook({ to, subject, html, text });
-    }
-    return sendViaNodemailer({ to, subject, html, text });
-  }
-
-  if (config.IS_RENDER) {
-    return sendViaGmailWebhook({ to, subject, html, text });
-  }
-
-  return sendViaNodemailer({ to, subject, html, text });
+  return sendViaNodemailer(mail);
 }
 
 function buildOtpTemplate({ name, headline, intro, otp, expiryMinutes, footerNote }) {
@@ -204,4 +156,4 @@ async function sendPasswordResetOtpEmail(userEmail, name, otp) {
   });
 }
 
-export { sendVerificationOtpEmail, sendPasswordResetOtpEmail, getMailerStartupSummary };
+export { sendVerificationOtpEmail, sendPasswordResetOtpEmail };

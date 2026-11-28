@@ -1,15 +1,17 @@
 import dns from "node:dns";
 import app from "./src/app.js";
 import config from "./src/config/config.js";
-import { getMailerStartupSummary } from "./src/config/mailer.js";
 import connectDb from "./src/db/db.connect.js";
 import { seedDefaultExercises } from "./src/utils/exerciseSeed.js";
 
+// Prefer IPv4 for local SMTP stability and public DNS when resolving Atlas SRV records.
 try {
-  dns.setServers(["8.8.8.8", "8.8.4.4"]);
   dns.setDefaultResultOrder("ipv4first");
+  if (config.MONGO_URI?.startsWith("mongodb+srv://")) {
+    dns.setServers(["8.8.8.8", "8.8.4.4"]);
+  }
 } catch (dnsErr) {
-  console.warn("DNS resolver preference skipped:", dnsErr.message);
+  console.warn("DNS configuration skipped:", dnsErr.message);
 }
 
 const port = config.PORT || 3000;
@@ -25,7 +27,6 @@ async function startServer() {
 
   app.listen(port, () => {
     console.log(`Server is listening on port ${port}`);
-    console.log(`Mailer config: ${getMailerStartupSummary()}`);
   });
 }
 

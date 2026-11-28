@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Activity, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
-import api from "../api/api.js";
+import api, { getApiErrorMessage } from "../api/api.js";
 import fitnessBg from "../assets/fitness-bg-ultra.png";
 
 const Register = () => {
@@ -44,11 +44,7 @@ const Register = () => {
         setUnverifiedEmail(err.response.data.email || formData.email);
       }
 
-      if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
-        setError(err.response.data.error.join(". "));
-      } else {
-        setError(err.response?.data?.message || "Could not create your account.");
-      }
+      setError(getApiErrorMessage(err, "Could not create your account."));
     } finally {
       setLoading(false);
     }

@@ -11,18 +11,11 @@ import {
   Mail,
   RefreshCw,
 } from "lucide-react";
-import api from "../api/api.js";
+import api, { getApiErrorMessage } from "../api/api.js";
 import OtpInput from "../components/OtpInput.jsx";
 import fitnessBg from "../assets/fitness-bg-ultra.png";
 
 const RESEND_SECONDS = 60;
-
-const extractApiError = (err, fallback) => {
-  if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
-    return err.response.data.error.join(". ");
-  }
-  return err.response?.data?.message || fallback;
-};
 
 const ForgotPassword = () => {
   const [step, setStep] = useState("request");
@@ -58,7 +51,7 @@ const ForgotPassword = () => {
       setInfoMessage(response.data.message);
       setStep("reset");
     } catch (err) {
-      setError(extractApiError(err, "Could not send password reset OTP."));
+      setError(getApiErrorMessage(err, "Could not send password reset OTP."));
     } finally {
       setLoading(false);
     }
@@ -82,7 +75,7 @@ const ForgotPassword = () => {
       });
       setStep("done");
     } catch (err) {
-      setError(extractApiError(err, "Failed to reset password."));
+      setError(getApiErrorMessage(err, "Failed to reset password."));
     } finally {
       setLoading(false);
     }
@@ -103,7 +96,7 @@ const ForgotPassword = () => {
     } catch (err) {
       const retryAfter = err.response?.data?.retryAfterSeconds;
       if (retryAfter) setCooldown(retryAfter);
-      setError(extractApiError(err, "Could not resend reset OTP."));
+      setError(getApiErrorMessage(err, "Could not resend reset OTP."));
     } finally {
       setResending(false);
     }

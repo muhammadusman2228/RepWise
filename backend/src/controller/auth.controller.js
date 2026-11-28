@@ -6,15 +6,19 @@ import { sendPasswordResetOtpEmail, sendVerificationOtpEmail } from "../config/m
 import { clearOtp, issueOtp, verifyStoredOtp } from "../services/otp.service.js";
 import AppError from "../utils/AppError.js";
 
+function signAccessToken(userId) {
+  return jwt.sign({ id: userId }, config.JWT_SECRETS, { expiresIn: "15m" });
+}
+
 function issueAuthTokens(userId) {
   const refreshToken = jwt.sign({ id: userId }, config.JWT_SECRETS, {
     expiresIn: "7d",
   });
-  const accessToken = jwt.sign({ id: userId }, config.JWT_SECRETS, {
-    expiresIn: "15m",
-  });
 
-  return { accessToken, refreshToken };
+  return {
+    accessToken: signAccessToken(userId),
+    refreshToken,
+  };
 }
 
 function getRefreshCookieOptions() {
@@ -26,8 +30,18 @@ function getRefreshCookieOptions() {
   };
 }
 
+function serializeUser(user) {
+  return {
+    _id: user._id,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    isVerified: user.isVerified,
+  };
+}
+
 /**
- * Registers a new user and dispatches a 6-digit verification OTP via Nodemailer.
+ * Registers a new user and emails a 6-digit verification OTP.
  */
 export async function registerUser(req, res) {
   const { name, username, email, password } = req.body;
@@ -66,20 +80,17 @@ export async function registerUser(req, res) {
   });
 
   let emailSent = true;
-  let mailCode;
   try {
     await sendVerificationOtpEmail(user.email, user.name, otp);
   } catch (emailErr) {
     emailSent = false;
-    mailCode = emailErr.mailCode || "MAIL_DELIVERY_FAILED";
     await clearOtp({ email: user.email, purpose: "email_verification" });
-    console.error("Verification OTP email delivery failed:", mailCode, emailErr.message);
+    console.error("Verification OTP email delivery failed:", emailErr.message);
   }
 
   res.status(201).json({
     success: true,
     emailSent,
-    ...(mailCode ? { mailCode } : {}),
     message: emailSent
       ? "Account created. Please enter the 6-digit OTP sent to your email."
       : "Account created, but we could not deliver the OTP email right now. Please try Resend OTP.",
@@ -120,13 +131,7 @@ export async function verifyOtp(req, res) {
     success: true,
     message: "Email verified successfully. Welcome to RepWise!",
     accessToken,
-    user: {
-      _id: user._id,
-      name: user.name,
-      username: user.username,
-      email: user.email,
-      isVerified: user.isVerified,
-    },
+    user: serializeUser(user),
   });
 }
 
@@ -168,11 +173,10 @@ export async function resendOtp(req, res) {
     }
   } catch (emailErr) {
     await clearOtp({ email: user.email, purpose });
-    console.error("Resend OTP email delivery failed:", emailErr.mailCode || "UNKNOWN", emailErr.message);
+    console.error("Resend OTP email delivery failed:", emailErr.message);
     throw new AppError(
       "Unable to send the verification email right now. Please try again shortly.",
       503,
-      { mailCode: emailErr.mailCode || "MAIL_DELIVERY_FAILED" },
     );
   }
 
@@ -201,11 +205,10 @@ export async function forgotPassword(req, res) {
       await sendPasswordResetOtpEmail(user.email, user.name, otp);
     } catch (emailErr) {
       await clearOtp({ email: user.email, purpose: "password_reset" });
-      console.error("Password reset OTP email delivery failed:", emailErr.mailCode || "UNKNOWN", emailErr.message);
+      console.error("Password reset OTP email delivery failed:", emailErr.message);
       throw new AppError(
         "Unable to send the reset code right now. Please verify email delivery settings and try again.",
         503,
-        { mailCode: emailErr.mailCode || "MAIL_DELIVERY_FAILED" },
       );
     }
   }
@@ -278,6 +281,7 @@ export async function login(req, res) {
     success: true,
     message: `${user.name} signed in successfully`,
     accessToken,
+    user: serializeUser(user),
   });
 }
 
@@ -296,14 +300,10 @@ export async function refresh(req, res) {
     throw new AppError("User account no longer exists", 401);
   }
 
-  const accessToken = jwt.sign({ id: user._id }, config.JWT_SECRETS, {
-    expiresIn: "15m",
-  });
-
   res.status(200).json({
     success: true,
     message: "Access token refreshed",
-    accessToken,
+    accessToken: signAccessToken(user._id),
   });
 }
 
@@ -311,11 +311,8 @@ export async function refresh(req, res) {
  * Clears the HTTP-only refresh token cookie to log the user out cleanly.
  */
 export async function logout(_req, res) {
-  res.clearCookie("refreshToken", {
-    httpOnly: true,
-    secure: config.NODE_ENV === "production",
-    sameSite: "lax",
-  });
+  const { maxAge: _maxAge, ...clearOptions } = getRefreshCookieOptions();
+  res.clearCookie("refreshToken", clearOptions);
 
   res.status(200).json({
     success: true,

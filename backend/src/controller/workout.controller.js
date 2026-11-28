@@ -2,10 +2,27 @@ import mongoose from "mongoose";
 import workoutModel from "../models/workout.model.js";
 import AppError from "../utils/AppError.js";
 
+async function findOwnedWorkout(workoutId, userId, action) {
+  if (!mongoose.isValidObjectId(workoutId)) {
+    throw new AppError("Invalid workout ID format", 400);
+  }
+
+  const foundWorkout = await workoutModel.findById(workoutId);
+  if (!foundWorkout) {
+    throw new AppError("Workout not found", 404);
+  }
+
+  if (foundWorkout.userId.toString() !== userId.toString()) {
+    throw new AppError(`You are not authorized to ${action} this workout`, 403);
+  }
+
+  return foundWorkout;
+}
+
 /**
  * Creates a new workout log belonging to the authenticated user.
  */
-export async function workout(req, res) {
+export async function createWorkout(req, res) {
   const { name, duration, date, exercises } = req.body;
 
   const createdWorkout = await workoutModel.create({
@@ -40,19 +57,7 @@ export async function getWorkouts(req, res) {
  * Fetches a single workout log after verifying ownership.
  */
 export async function getWorkoutById(req, res) {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) {
-    throw new AppError("Invalid workout ID format", 400);
-  }
-
-  const foundWorkout = await workoutModel.findById(id);
-  if (!foundWorkout) {
-    throw new AppError("Workout not found", 404);
-  }
-
-  if (foundWorkout.userId.toString() !== req.user._id.toString()) {
-    throw new AppError("You are not authorized to view this workout", 403);
-  }
+  const foundWorkout = await findOwnedWorkout(req.params.id, req.user._id, "view");
 
   res.status(200).json({
     success: true,
@@ -64,19 +69,7 @@ export async function getWorkoutById(req, res) {
  * Updates an existing workout log owned by the authenticated user.
  */
 export async function updateWorkout(req, res) {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) {
-    throw new AppError("Invalid workout ID format", 400);
-  }
-
-  const existingWorkout = await workoutModel.findById(id);
-  if (!existingWorkout) {
-    throw new AppError("Workout not found", 404);
-  }
-
-  if (existingWorkout.userId.toString() !== req.user._id.toString()) {
-    throw new AppError("You are not authorized to update this workout", 403);
-  }
+  const existingWorkout = await findOwnedWorkout(req.params.id, req.user._id, "update");
 
   const { name, duration, date, exercises } = req.body;
   existingWorkout.name = name;
@@ -96,21 +89,8 @@ export async function updateWorkout(req, res) {
  * Deletes an existing workout log owned by the authenticated user.
  */
 export async function deleteWorkout(req, res) {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) {
-    throw new AppError("Invalid workout ID format", 400);
-  }
-
-  const foundWorkout = await workoutModel.findById(id);
-  if (!foundWorkout) {
-    throw new AppError("Workout not found", 404);
-  }
-
-  if (foundWorkout.userId.toString() !== req.user._id.toString()) {
-    throw new AppError("You are not authorized to delete this workout", 403);
-  }
-
-  await workoutModel.findByIdAndDelete(id);
+  await findOwnedWorkout(req.params.id, req.user._id, "delete");
+  await workoutModel.findByIdAndDelete(req.params.id);
 
   res.status(200).json({
     success: true,

@@ -1,38 +1,25 @@
 import jwt from "jsonwebtoken";
 import config from "../config/config.js";
 import userModel from "../models/user.model.js";
+import AppError from "../utils/AppError.js";
 
-const protect = async (req, res, next) => {
-  let token;
-
-  if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith("Bearer")
-  ) {
-    try {
-      token = req.headers.authorization.split(" ")[1];
-
-      const decoded = jwt.verify(token, config.JWT_SECRETS);
-
-      req.user = await userModel.findById(decoded.id).select("-password");
-
-      if (!req.user) {
-        return res
-          .status(401)
-          .json({ success: false, message: "User not found" });
-      }
-      return next();
-    } catch (err) {
-      return res
-        .status(401)
-        .json({ success: false, message: "Not authorized, token failed" });
-    }
+/**
+ * Verifies the Bearer JWT access token and attaches the user profile to req.user.
+ */
+export async function protect(req, _res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw new AppError("Not authorized, no token provided", 401);
   }
-  if (!token) {
-    return res
-      .status(401)
-      .json({ success: false, message: "Not authorized, no token" });
-  }
-};
 
-export { protect };
+  const token = authHeader.split(" ")[1];
+  const decoded = jwt.verify(token, config.JWT_SECRETS);
+
+  const user = await userModel.findById(decoded.id).select("-password");
+  if (!user) {
+    throw new AppError("Account no longer exists", 401);
+  }
+
+  req.user = user;
+  next();
+}

@@ -1,19 +1,12 @@
 import { useContext, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Activity, ArrowLeft, Mail, RefreshCw, ShieldCheck } from "lucide-react";
-import api from "../api/api.js";
+import api, { getApiErrorMessage } from "../api/api.js";
 import { AuthContext } from "../context/auth-context.js";
 import OtpInput from "../components/OtpInput.jsx";
 import fitnessBg from "../assets/fitness-bg-ultra.png";
 
 const RESEND_SECONDS = 60;
-
-const extractApiError = (err, fallback) => {
-  if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
-    return err.response.data.error.join(". ");
-  }
-  return err.response?.data?.message || fallback;
-};
 
 const VerifyOtp = () => {
   const { completeOtpAuth } = useContext(AuthContext);
@@ -62,7 +55,7 @@ const VerifyOtp = () => {
       completeOtpAuth(response.data.accessToken, response.data.user);
       navigate("/", { replace: true });
     } catch (err) {
-      setError(extractApiError(err, "OTP verification failed. Please check the code."));
+      setError(getApiErrorMessage(err, "OTP verification failed. Please check the code."));
     } finally {
       setLoading(false);
     }
@@ -90,7 +83,7 @@ const VerifyOtp = () => {
       if (retryAfter) {
         setCooldown(retryAfter);
       }
-      setError(extractApiError(err, "Could not resend OTP right now."));
+      setError(getApiErrorMessage(err, "Could not resend OTP right now."));
     } finally {
       setResending(false);
     }

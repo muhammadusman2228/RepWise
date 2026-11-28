@@ -14,7 +14,7 @@ const config = {
   JWT_SECRETS: process.env.JWT_SECRETS || process.env.JWT_SECRET,
   CLIENT_URL: process.env.CLIENT_URL || "http://localhost:5173",
   BACKEND_URL: process.env.BACKEND_URL || "http://localhost:3000",
-  EMAIL_PROVIDER: (process.env.EMAIL_PROVIDER || "auto").trim().toLowerCase(),
+  EMAIL_PROVIDER: (process.env.EMAIL_PROVIDER || "nodemailer").trim().toLowerCase(),
   EMAIL_HOST: (process.env.EMAIL_HOST || process.env.SMTP_HOST || "smtp.gmail.com").trim(),
   EMAIL_PORT: Number(process.env.EMAIL_PORT || process.env.SMTP_PORT) || 587,
   EMAIL_SECURE: (process.env.EMAIL_SECURE || process.env.SMTP_SECURE) === "true",

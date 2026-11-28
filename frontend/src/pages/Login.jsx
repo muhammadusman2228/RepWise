@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Activity, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { AuthContext } from "../context/auth-context.js";
+import { getApiErrorMessage } from "../api/api.js";
 import fitnessBg from "../assets/fitness-bg-ultra.png";
 
 const Login = () => {
@@ -32,11 +33,7 @@ const Login = () => {
         setUnverifiedEmail(err.response.data.email || formData.email);
       }
 
-      if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
-        setError(err.response.data.error.join(". "));
-      } else {
-        setError(err.response?.data?.message || "Invalid email or password.");
-      }
+      setError(getApiErrorMessage(err, "Invalid email or password."));
     } finally {
       setLoading(false);
     }

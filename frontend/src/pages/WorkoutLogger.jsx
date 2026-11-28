@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import api from "../api/api.js";
+import api, { getApiErrorMessage } from "../api/api.js";
 
 const exerciseCategories = [
   { value: "chest", label: "Chest" },
@@ -282,7 +282,7 @@ const WorkoutLogger = () => {
         category: customExercise.category,
       });
 
-      const newExercise = response.data.exercise || response.data.Exercise || response.data;
+      const newExercise = response.data.exercise;
 
       setExercisesLibrary((current) => [...current, newExercise]);
       setSelectedExerciseId(newExercise._id);
@@ -293,7 +293,7 @@ const WorkoutLogger = () => {
       setError("");
     } catch (err) {
       console.error(err);
-      setError(err.response?.data?.message || "Could not create that exercise.");
+      setError(getApiErrorMessage(err, "Could not create that exercise."));
     }
   };
 
@@ -348,11 +348,7 @@ const WorkoutLogger = () => {
       }
       navigate("/");
     } catch (err) {
-      if (err.response?.data?.error && Array.isArray(err.response.data.error)) {
-        setError(err.response.data.error.join(". "));
-      } else {
-        setError(err.response?.data?.message || "Could not save this workout.");
-      }
+      setError(getApiErrorMessage(err, "Could not save this workout."));
       console.error(err);
     } finally {
       setLoading(false);

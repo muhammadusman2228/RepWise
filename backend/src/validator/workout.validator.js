@@ -1,5 +1,3 @@
-
-
 import Joi from "joi";
 
 const workoutSchema = Joi.object({

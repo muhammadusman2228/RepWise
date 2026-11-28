@@ -4,8 +4,8 @@ import { AuthContext } from "./auth-context.js";
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [token, setToken] = useState(localStorage.getItem("accessToken"));
-  const [loading, setLoading] = useState(true);
+  const [token, setToken] = useState(() => localStorage.getItem("accessToken"));
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem("accessToken")));
 
   const clearSession = useCallback(() => {
     localStorage.removeItem("accessToken");
@@ -17,23 +17,18 @@ export const AuthProvider = ({ children }) => {
     try {
       await api.post("/logout");
     } catch {
-      // Best-effort cookie clear even if network is offline
+      // Best-effort cookie clear even if offline
     }
     clearSession();
   }, [clearSession]);
 
   useEffect(() => {
+    const savedToken = localStorage.getItem("accessToken");
+    if (!savedToken) return undefined;
+
     let active = true;
 
     const loadUser = async () => {
-      if (!token) {
-        if (active) {
-          setUser(null);
-          setLoading(false);
-        }
-        return;
-      }
-
       try {
         const response = await api.get("/me");
         if (active) {
@@ -42,7 +37,9 @@ export const AuthProvider = ({ children }) => {
       } catch (err) {
         console.error("Session expired or invalid token", err);
         if (active) {
-          clearSession();
+          localStorage.removeItem("accessToken");
+          setToken(null);
+          setUser(null);
         }
       } finally {
         if (active) {
@@ -55,20 +52,7 @@ export const AuthProvider = ({ children }) => {
     return () => {
       active = false;
     };
-  }, [clearSession, token]);
-
-  const login = async (email, password) => {
-    const response = await api.post("/login", { email, password });
-    const accessToken = response.data.accessToken;
-
-    localStorage.setItem("accessToken", accessToken);
-    setToken(accessToken);
-
-    const profileResponse = await api.get("/me");
-    setUser(profileResponse.data.user);
-
-    return response.data;
-  };
+  }, []);
 
   const completeOtpAuth = useCallback((accessToken, userProfile) => {
     if (accessToken) {
@@ -80,6 +64,22 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const login = async (email, password) => {
+    const response = await api.post("/login", { email, password });
+    const { accessToken, user: loggedInUser } = response.data;
+
+    if (loggedInUser) {
+      completeOtpAuth(accessToken, loggedInUser);
+    } else {
+      localStorage.setItem("accessToken", accessToken);
+      setToken(accessToken);
+      const profileResponse = await api.get("/me");
+      setUser(profileResponse.data.user);
+    }
+
+    return response.data;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -89,7 +89,7 @@ export const AuthProvider = ({ children }) => {
         login,
         logout,
         completeOtpAuth,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user),
       }}
     >
       {children}

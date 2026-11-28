@@ -75,4 +75,12 @@ api.interceptors.response.use(
   },
 );
 
+export function getApiErrorMessage(err, fallback = "Something went wrong.") {
+  const details = err?.response?.data?.error;
+  if (Array.isArray(details) && details.length > 0) {
+    return details.join(". ");
+  }
+  return err?.response?.data?.message || fallback;
+}
+
 export default api;
