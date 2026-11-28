@@ -1,8 +1,6 @@
 import nodemailer from "nodemailer";
 import config from "./config.js";
 
-const RENDER_BLOCKED_PORTS = new Set([25, 465, 587]);
-
 const transporter = nodemailer.createTransport({
   host: config.EMAIL_HOST,
   port: config.EMAIL_PORT,
@@ -52,8 +50,9 @@ async function sendViaResend({ to, subject, html }) {
 }
 
 async function sendViaBrevo({ to, subject, html }) {
-  const senderEmail =
-    config.EMAIL_FROM && config.EMAIL_FROM.includes("@") ? config.EMAIL_FROM : "noreply@repwise.app";
+  if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
+    throw new Error("EMAIL_FROM must be configured with your verified Brevo sender email");
+  }
 
   const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -64,7 +63,7 @@ async function sendViaBrevo({ to, subject, html }) {
     body: JSON.stringify({
       sender: {
         name: config.EMAIL_FROM_NAME,
-        email: senderEmail,
+        email: config.EMAIL_FROM,
       },
       to: [{ email: to }],
       subject,
@@ -78,63 +77,51 @@ async function sendViaBrevo({ to, subject, html }) {
   }
 }
 
-async function sendWithHttpsFallback(payload, smtpError) {
-  if (config.BREVO_API_KEY) {
-    return sendViaBrevo(payload);
+async function sendViaNodemailer({ to, subject, html, text }) {
+  if (!config.EMAIL_USER || !config.EMAIL_PASS) {
+    throw new Error("EMAIL_USER and EMAIL_PASS must be set for Nodemailer");
   }
-  if (config.RESEND_API_KEY) {
-    return sendViaResend(payload);
-  }
-  throw smtpError;
+
+  await transporter.sendMail({
+    from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
 }
 
 /**
- * Dispatches transactional email via Nodemailer SMTP with seamless HTTPS fallback on failures or Render blocked ports.
+ * Sends transactional OTP emails using Nodemailer locally and Brevo/Resend HTTPS API on Render.
  */
 async function sendEmail({ to, subject, html, text }) {
-  if (config.EMAIL_PROVIDER === "resend" && config.RESEND_API_KEY) {
-    return sendViaResend({ to, subject, html });
-  }
-
-  if (config.EMAIL_PROVIDER === "brevo" && config.BREVO_API_KEY) {
-    return sendViaBrevo({ to, subject, html });
-  }
-
-  const smtpBlockedOnRender =
-    config.IS_RENDER &&
-    config.EMAIL_PROVIDER === "auto" &&
-    RENDER_BLOCKED_PORTS.has(config.EMAIL_PORT) &&
-    Boolean(config.BREVO_API_KEY || config.RESEND_API_KEY);
-
-  if (smtpBlockedOnRender) {
-    return sendWithHttpsFallback({ to, subject, html }, new Error("SMTP blocked on Render"));
-  }
-
-  if (config.EMAIL_USER && config.EMAIL_PASS) {
-    try {
-      await transporter.sendMail({
-        from: `"${config.EMAIL_FROM_NAME}" <${config.EMAIL_FROM || config.EMAIL_USER}>`,
-        to,
-        subject,
-        text,
-        html,
-      });
-      return;
-    } catch (smtpError) {
-      console.error("Nodemailer SMTP delivery failed:", smtpError.message);
-      return sendWithHttpsFallback({ to, subject, html }, smtpError);
+  if (config.EMAIL_PROVIDER === "brevo") {
+    if (!config.BREVO_API_KEY) {
+      throw new Error("BREVO_API_KEY is required when EMAIL_PROVIDER=brevo");
     }
-  }
-
-  if (config.BREVO_API_KEY) {
     return sendViaBrevo({ to, subject, html });
   }
 
-  if (config.RESEND_API_KEY) {
+  if (config.EMAIL_PROVIDER === "resend") {
+    if (!config.RESEND_API_KEY) {
+      throw new Error("RESEND_API_KEY is required when EMAIL_PROVIDER=resend");
+    }
     return sendViaResend({ to, subject, html });
   }
 
-  throw new Error("No SMTP credentials or email API key configured");
+  if (config.IS_RENDER && config.EMAIL_PROVIDER !== "nodemailer") {
+    if (config.BREVO_API_KEY) {
+      return sendViaBrevo({ to, subject, html });
+    }
+    if (config.RESEND_API_KEY) {
+      return sendViaResend({ to, subject, html });
+    }
+    throw new Error(
+      "Running on Render without BREVO_API_KEY or RESEND_API_KEY configured",
+    );
+  }
+
+  return sendViaNodemailer({ to, subject, html, text });
 }
 
 function buildOtpTemplate({ name, headline, intro, otp, expiryMinutes, footerNote }) {
