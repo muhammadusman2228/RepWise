@@ -24,6 +24,8 @@ const config = {
   EMAIL_FROM_NAME: (process.env.EMAIL_FROM_NAME || "RepWise").trim(),
   RESEND_API_KEY: (process.env.RESEND_API_KEY || "").trim(),
   BREVO_API_KEY: (process.env.BREVO_API_KEY || "").trim(),
+  BREVO_SMTP_USER: (process.env.BREVO_SMTP_USER || "").trim(),
+  BREVO_SMTP_PASS: (process.env.BREVO_SMTP_PASS || "").trim(),
   OTP_EXPIRES_MINUTES: Number(process.env.OTP_EXPIRES_MINUTES) || 10,
   OTP_RESEND_COOLDOWN_SECONDS: Number(process.env.OTP_RESEND_COOLDOWN_SECONDS) || 60,
   OTP_MAX_ATTEMPTS: Number(process.env.OTP_MAX_ATTEMPTS) || 5,

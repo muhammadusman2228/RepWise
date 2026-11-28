@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import app from "./src/app.js";
 import config from "./src/config/config.js";
+import { getMailerStartupSummary } from "./src/config/mailer.js";
 import connectDb from "./src/db/db.connect.js";
 import { seedDefaultExercises } from "./src/utils/exerciseSeed.js";
 
@@ -24,6 +25,7 @@ async function startServer() {
 
   app.listen(port, () => {
     console.log(`Server is listening on port ${port}`);
+    console.log(`Mailer config: ${getMailerStartupSummary()}`);
   });
 }
 

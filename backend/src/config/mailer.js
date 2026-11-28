@@ -49,7 +49,56 @@ async function sendViaResend({ to, subject, html }) {
   }
 }
 
-async function sendViaBrevo({ to, subject, html }) {
+async function sendViaBrevoSmtpRelay({ to, subject, html, text }, smtpPass) {
+  const smtpUser = config.BREVO_SMTP_USER || config.EMAIL_USER || config.EMAIL_FROM;
+  const senderEmail = config.EMAIL_FROM || config.EMAIL_USER;
+  if (!smtpUser || !senderEmail || !senderEmail.includes("@")) {
+    throw new Error(
+      "Brevo SMTP relay requires EMAIL_FROM and BREVO_SMTP_USER (or EMAIL_USER) configured",
+    );
+  }
+
+  const brevoTransporter = nodemailer.createTransport({
+    host: "smtp-relay.brevo.com",
+    port: 2525,
+    secure: false,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  });
+
+  await brevoTransporter.sendMail({
+    from: `"${config.EMAIL_FROM_NAME}" <${senderEmail}>`,
+    to,
+    subject,
+    text,
+    html,
+  });
+}
+
+async function sendViaBrevo({ to, subject, html, text }) {
+  const key = config.BREVO_API_KEY;
+  if (!key) {
+    if (config.BREVO_SMTP_PASS) {
+      return sendViaBrevoSmtpRelay({ to, subject, html, text }, config.BREVO_SMTP_PASS);
+    }
+    throw new Error("BREVO_API_KEY is not configured");
+  }
+
+  if (key.startsWith("xsmtpsib-")) {
+    try {
+      return await sendViaBrevoSmtpRelay({ to, subject, html, text }, key);
+    } catch (relayErr) {
+      throw new Error(
+        `BREVO_API_KEY starts with 'xsmtpsib-' (an SMTP key). On Render HTTP API, generate an 'xkeysib-' key from Brevo > SMTP & API > API Keys, or set BREVO_SMTP_USER to your @smtp-brevo.com login. (${relayErr.message})`,
+      );
+    }
+  }
+
   if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
     throw new Error("EMAIL_FROM must be configured with your verified Brevo sender email");
   }
@@ -57,7 +106,7 @@ async function sendViaBrevo({ to, subject, html }) {
   const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
-      "api-key": config.BREVO_API_KEY,
+      "api-key": key,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -92,14 +141,19 @@ async function sendViaNodemailer({ to, subject, html, text }) {
 }
 
 /**
+ * Logs non-secret email transport configuration flags at server startup.
+ */
+function getMailerStartupSummary() {
+  const brevoPrefix = config.BREVO_API_KEY ? config.BREVO_API_KEY.split("-")[0] : "none";
+  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, brevoKeyType=${brevoPrefix}, resendSet=${Boolean(config.RESEND_API_KEY)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
+}
+
+/**
  * Sends transactional OTP emails using Nodemailer locally and Brevo/Resend HTTPS API on Render.
  */
 async function sendEmail({ to, subject, html, text }) {
   if (config.EMAIL_PROVIDER === "brevo") {
-    if (!config.BREVO_API_KEY) {
-      throw new Error("BREVO_API_KEY is required when EMAIL_PROVIDER=brevo");
-    }
-    return sendViaBrevo({ to, subject, html });
+    return sendViaBrevo({ to, subject, html, text });
   }
 
   if (config.EMAIL_PROVIDER === "resend") {
@@ -110,8 +164,8 @@ async function sendEmail({ to, subject, html, text }) {
   }
 
   if (config.IS_RENDER && config.EMAIL_PROVIDER !== "nodemailer") {
-    if (config.BREVO_API_KEY) {
-      return sendViaBrevo({ to, subject, html });
+    if (config.BREVO_API_KEY || config.BREVO_SMTP_PASS) {
+      return sendViaBrevo({ to, subject, html, text });
     }
     if (config.RESEND_API_KEY) {
       return sendViaResend({ to, subject, html });
@@ -199,4 +253,4 @@ async function sendPasswordResetOtpEmail(userEmail, name, otp) {
   });
 }
 
-export { sendVerificationOtpEmail, sendPasswordResetOtpEmail };
+export { sendVerificationOtpEmail, sendPasswordResetOtpEmail, getMailerStartupSummary };

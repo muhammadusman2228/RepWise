@@ -70,6 +70,7 @@ export async function registerUser(req, res) {
     await sendVerificationOtpEmail(user.email, user.name, otp);
   } catch (emailErr) {
     emailSent = false;
+    await clearOtp({ email: user.email, purpose: "email_verification" });
     console.error("Verification OTP email delivery failed:", emailErr.message);
   }
 

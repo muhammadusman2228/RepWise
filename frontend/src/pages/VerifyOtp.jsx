@@ -22,15 +22,19 @@ const VerifyOtp = () => {
   const [searchParams] = useSearchParams();
 
   const initialEmail = location.state?.email || searchParams.get("email") || "";
+  const initialWarning = location.state?.warning || "";
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
-  const [cooldown, setCooldown] = useState(location.state?.fromRegister ? RESEND_SECONDS : 0);
-  const [error, setError] = useState("");
+  const [cooldown, setCooldown] = useState(
+    location.state?.fromRegister && !initialWarning ? RESEND_SECONDS : 0,
+  );
+  const [error, setError] = useState(initialWarning);
   const [infoMessage, setInfoMessage] = useState(
-    location.state?.warning ||
-      (initialEmail ? `Enter the 6-digit verification code sent to ${initialEmail}.` : ""),
+    !initialWarning && initialEmail
+      ? `Enter the 6-digit verification code sent to ${initialEmail}.`
+      : "",
   );
 
   useEffect(() => {
