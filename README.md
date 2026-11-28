@@ -7,7 +7,7 @@ RepWise is a full-stack MERN workout tracker designed to eliminate logging frict
 ## Key Features
 
 - **OTP Email Verification & Account Recovery**:
-  - 6-digit numeric OTP verification powered by Nodemailer SMTP (with optional HTTPS email API fallback), SHA-256 token hashing, automatic expiration TTL, resend cooldowns, and brute-force attempt limits.
+  - 6-digit numeric OTP verification powered by Nodemailer SMTP locally (with HTTPS webhook relay support for restricted cloud hosts), SHA-256 token hashing, automatic expiration TTL, resend cooldowns, and brute-force attempt limits.
   - Complete forgot-password and OTP-verified password reset flow.
 - **Session & API Security**:
   - Short-lived JWT access tokens paired with `httpOnly` refresh cookies and silent Axios token refresh interceptors.

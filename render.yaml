@@ -16,19 +16,7 @@ services:
       - key: CLIENT_URL
         sync: false
       - key: EMAIL_PROVIDER
-        value: auto
-      - key: EMAIL_HOST
-        value: smtp.gmail.com
-      - key: EMAIL_PORT
-        value: 587
-      - key: EMAIL_SECURE
-        value: false
-      - key: EMAIL_USER
-        sync: false
-      - key: EMAIL_PASS
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
+        value: gmail_webhook
       - key: EMAIL_FROM_NAME
         value: RepWise
       - key: OTP_EXPIRES_MINUTES
@@ -38,8 +26,4 @@ services:
       - key: GMAIL_WEBHOOK_URL
         sync: false
       - key: GMAIL_WEBHOOK_SECRET
-        sync: false
-      - key: MAILJET_API_KEY
-        sync: false
-      - key: MAILJET_SECRET_KEY
         sync: false

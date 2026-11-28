@@ -76,175 +76,6 @@ async function sendViaGmailWebhook({ to, subject, html, text }) {
   }
 }
 
-async function sendViaMailjet({ to, subject, html, text }) {
-  if (!config.MAILJET_API_KEY || !config.MAILJET_SECRET_KEY) {
-    throw createMailError(
-      "MAILJET_API_KEY and MAILJET_SECRET_KEY must both be configured",
-      "MAILJET_KEY_MISSING",
-    );
-  }
-
-  if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
-    throw createMailError(
-      "EMAIL_FROM must be configured with your verified Mailjet sender email",
-      "MAIL_SENDER_MISSING",
-    );
-  }
-
-  const credentials = Buffer.from(
-    `${config.MAILJET_API_KEY}:${config.MAILJET_SECRET_KEY}`,
-  ).toString("base64");
-
-  const response = await fetch("https://api.mailjet.com/v3.1/send", {
-    method: "POST",
-    headers: {
-      Authorization: `Basic ${credentials}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      Messages: [
-        {
-          From: {
-            Email: config.EMAIL_FROM,
-            Name: config.EMAIL_FROM_NAME,
-          },
-          To: [{ Email: to }],
-          Subject: subject,
-          TextPart: text,
-          HTMLPart: html,
-        },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw createMailError(
-      `Mailjet API failed (${response.status}): ${errorText}`,
-      `MAILJET_HTTP_${response.status}`,
-    );
-  }
-
-  const payload = await response.json().catch(() => null);
-  const firstStatus = payload?.Messages?.[0]?.Status;
-  if (firstStatus === "error") {
-    const errMsg = payload.Messages[0]?.Errors?.[0]?.ErrorMessage || "Mailjet rejected message";
-    throw createMailError(`Mailjet message error: ${errMsg}`, "MAILJET_MESSAGE_ERROR");
-  }
-}
-
-async function sendViaResend({ to, subject, html }) {
-  const fromEmail =
-    config.EMAIL_FROM && config.EMAIL_FROM.includes("@") && !config.EMAIL_FROM.endsWith("@gmail.com")
-      ? config.EMAIL_FROM
-      : "onboarding@resend.dev";
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: `${config.EMAIL_FROM_NAME} <${fromEmail}>`,
-      to: [to],
-      subject,
-      html,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw createMailError(
-      `Resend API failed (${response.status}): ${errorText}`,
-      `RESEND_HTTP_${response.status}`,
-    );
-  }
-}
-
-async function sendViaBrevoSmtpRelay({ to, subject, html, text }, smtpPass) {
-  const smtpUser = config.BREVO_SMTP_USER || config.EMAIL_USER || config.EMAIL_FROM;
-  const senderEmail = config.EMAIL_FROM || config.EMAIL_USER;
-  if (!smtpUser || !senderEmail || !senderEmail.includes("@")) {
-    throw createMailError(
-      "Brevo SMTP relay requires EMAIL_FROM and BREVO_SMTP_USER (or EMAIL_USER) configured",
-      "MAIL_SENDER_MISSING",
-    );
-  }
-
-  const brevoTransporter = nodemailer.createTransport({
-    host: "smtp-relay.brevo.com",
-    port: 2525,
-    secure: false,
-    auth: {
-      user: smtpUser,
-      pass: smtpPass,
-    },
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
-  });
-
-  try {
-    await brevoTransporter.sendMail({
-      from: `"${config.EMAIL_FROM_NAME}" <${senderEmail}>`,
-      to,
-      subject,
-      text,
-      html,
-    });
-  } catch (smtpErr) {
-    const code = smtpErr.code === "EAUTH" ? "BREVO_SMTP_AUTH_FAILED" : "BREVO_SMTP_FAILED";
-    throw createMailError(smtpErr.message, code);
-  }
-}
-
-async function sendViaBrevo({ to, subject, html, text }) {
-  const key = config.BREVO_API_KEY;
-  if (!key) {
-    if (config.BREVO_SMTP_PASS) {
-      return sendViaBrevoSmtpRelay({ to, subject, html, text }, config.BREVO_SMTP_PASS);
-    }
-    throw createMailError("BREVO_API_KEY is not configured", "BREVO_KEY_MISSING");
-  }
-
-  if (key.startsWith("xsmtpsib-")) {
-    return sendViaBrevoSmtpRelay({ to, subject, html, text }, key);
-  }
-
-  if (!config.EMAIL_FROM || !config.EMAIL_FROM.includes("@")) {
-    throw createMailError(
-      "EMAIL_FROM must be configured with your verified Brevo sender email",
-      "MAIL_SENDER_MISSING",
-    );
-  }
-
-  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "api-key": key,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      sender: {
-        name: config.EMAIL_FROM_NAME,
-        email: config.EMAIL_FROM,
-      },
-      to: [{ email: to }],
-      subject,
-      htmlContent: html,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw createMailError(
-      `Brevo API failed (${response.status}): ${errorText}`,
-      `BREVO_HTTP_${response.status}`,
-    );
-  }
-}
-
 async function sendViaNodemailer({ to, subject, html, text }) {
   if (!config.EMAIL_USER || !config.EMAIL_PASS) {
     throw createMailError("EMAIL_USER and EMAIL_PASS must be set for Nodemailer", "SMTP_CREDS_MISSING");
@@ -273,53 +104,26 @@ async function sendViaNodemailer({ to, subject, html, text }) {
  * Logs non-secret email transport configuration flags at server startup.
  */
 function getMailerStartupSummary() {
-  const brevoPrefix = config.BREVO_API_KEY ? config.BREVO_API_KEY.split("-")[0] : "none";
-  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, gmailWebhookSet=${Boolean(config.GMAIL_WEBHOOK_URL)}, mailjetSet=${Boolean(config.MAILJET_API_KEY && config.MAILJET_SECRET_KEY)}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, brevoKeyType=${brevoPrefix}, resendSet=${Boolean(config.RESEND_API_KEY)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
+  return `provider=${config.EMAIL_PROVIDER}, isRender=${config.IS_RENDER}, gmailWebhookSet=${Boolean(config.GMAIL_WEBHOOK_URL)}, gmailSecretSet=${Boolean(config.GMAIL_WEBHOOK_SECRET)}, smtpUserSet=${Boolean(config.EMAIL_USER)}, smtpPassSet=${Boolean(config.EMAIL_PASS)}, emailFromSet=${Boolean(config.EMAIL_FROM)}`;
 }
 
 /**
- * Sends transactional OTP emails using Nodemailer locally and HTTPS email providers on Render.
+ * Sends transactional OTP emails using Nodemailer locally and the HTTPS Gmail webhook on Render.
  */
 async function sendEmail({ to, subject, html, text }) {
   if (config.EMAIL_PROVIDER === "gmail_webhook") {
     return sendViaGmailWebhook({ to, subject, html, text });
   }
 
-  if (config.EMAIL_PROVIDER === "mailjet") {
-    return sendViaMailjet({ to, subject, html, text });
-  }
-
-  if (config.EMAIL_PROVIDER === "brevo") {
-    return sendViaBrevo({ to, subject, html, text });
-  }
-
-  if (config.EMAIL_PROVIDER === "resend") {
-    if (!config.RESEND_API_KEY) {
-      throw createMailError("RESEND_API_KEY is required when EMAIL_PROVIDER=resend", "RESEND_KEY_MISSING");
+  if (config.EMAIL_PROVIDER === "nodemailer") {
+    if (config.IS_RENDER && config.GMAIL_WEBHOOK_URL) {
+      return sendViaGmailWebhook({ to, subject, html, text });
     }
-    return sendViaResend({ to, subject, html });
+    return sendViaNodemailer({ to, subject, html, text });
   }
 
   if (config.IS_RENDER) {
-    if (config.GMAIL_WEBHOOK_URL) {
-      return sendViaGmailWebhook({ to, subject, html, text });
-    }
-    if (config.MAILJET_API_KEY && config.MAILJET_SECRET_KEY) {
-      return sendViaMailjet({ to, subject, html, text });
-    }
-    if (config.BREVO_API_KEY || config.BREVO_SMTP_PASS) {
-      return sendViaBrevo({ to, subject, html, text });
-    }
-    if (config.RESEND_API_KEY) {
-      return sendViaResend({ to, subject, html });
-    }
-    if (config.EMAIL_PROVIDER === "nodemailer") {
-      return sendViaNodemailer({ to, subject, html, text });
-    }
-    throw createMailError(
-      "Running on Render without a configured HTTPS email provider (GMAIL_WEBHOOK_URL, MAILJET, BREVO, or RESEND)",
-      "RENDER_MAIL_KEY_MISSING",
-    );
+    return sendViaGmailWebhook({ to, subject, html, text });
   }
 
   return sendViaNodemailer({ to, subject, html, text });
